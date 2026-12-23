@@ -1,0 +1,81 @@
+syntax = "proto3";
+
+package hostd.agent.v1;
+
+option go_package = "github.com/sambhavdwivediofficial/hostd/shared/proto/agentpb";
+
+service AgentService {
+  rpc Register(RegisterRequest) returns (RegisterResponse);
+  rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
+  rpc Deploy(DeployRequest) returns (stream DeployStatus);
+  rpc StreamLogs(LogsRequest) returns (stream LogLine);
+  rpc GetMetrics(MetricsRequest) returns (MetricsResponse);
+  rpc ExecuteCommand(CommandRequest) returns (CommandResponse);
+}
+
+message RegisterRequest {
+  string server_id = 1;
+  string shared_secret = 2;
+  string hostname = 3;
+}
+
+message RegisterResponse {
+  bool success = 1;
+  string session_token = 2;
+}
+
+message HeartbeatRequest {
+  string server_id = 1;
+}
+
+message HeartbeatResponse {
+  bool acknowledged = 1;
+}
+
+message DeployRequest {
+  string deployment_id = 1;
+  string repo_url = 2;
+  string git_ref = 3;
+  string build_command = 4;
+  map<string, string> environment = 5;
+}
+
+message DeployStatus {
+  string deployment_id = 1;
+  string stage = 2;
+  string message = 3;
+  bool completed = 4;
+  bool success = 5;
+}
+
+message LogsRequest {
+  string deployment_id = 1;
+  bool follow = 2;
+}
+
+message LogLine {
+  string content = 1;
+  int64 timestamp = 2;
+}
+
+message MetricsRequest {
+  string server_id = 1;
+}
+
+message MetricsResponse {
+  double cpu_percent = 1;
+  double memory_percent = 2;
+  double disk_percent = 3;
+  int64 uptime_seconds = 4;
+}
+
+message CommandRequest {
+  string command = 1;
+  repeated string args = 2;
+}
+
+message CommandResponse {
+  int32 exit_code = 1;
+  string stdout = 2;
+  string stderr = 3;
+}

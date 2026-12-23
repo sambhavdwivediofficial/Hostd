@@ -1,0 +1,24 @@
+FROM golang:1.23-alpine AS builder
+
+WORKDIR /src
+
+COPY agent/go.mod agent/go.sum ./agent/
+RUN cd agent && go mod download
+
+COPY agent/ ./agent/
+COPY shared/ ./shared/
+
+WORKDIR /src/agent
+
+RUN CGO_ENABLED=0 GOOS=linux go build -o /bin/hostd-agent ./cmd/agent
+
+FROM alpine:3.20
+
+RUN apk add --no-cache ca-certificates docker-cli
+
+WORKDIR /app
+
+COPY --from=builder /bin/hostd-agent /app/hostd-agent
+COPY agent/config/agent.yaml /app/config/agent.yaml
+
+ENTRYPOINT ["/app/hostd-agent"]

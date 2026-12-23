@@ -1,0 +1,26 @@
+FROM golang:1.23-alpine AS builder
+
+WORKDIR /src
+
+COPY control-plane/go.mod control-plane/go.sum ./control-plane/
+RUN cd control-plane && go mod download
+
+COPY control-plane/ ./control-plane/
+COPY shared/ ./shared/
+
+WORKDIR /src/control-plane
+
+RUN CGO_ENABLED=0 GOOS=linux go build -o /bin/control-plane ./cmd/server
+
+FROM alpine:3.20
+
+RUN apk add --no-cache ca-certificates
+
+WORKDIR /app
+
+COPY --from=builder /bin/control-plane /app/control-plane
+COPY control-plane/config/config.yaml /app/config/config.yaml
+
+EXPOSE 8080
+
+ENTRYPOINT ["/app/control-plane"]

@@ -1,0 +1,14 @@
+{
+	admin 0.0.0.0:2019
+	email {$CADDY_ACME_EMAIL}
+}
+
+{$HOSTD_DASHBOARD_DOMAIN} {
+	reverse_proxy dashboard:3000
+}
+
+{$HOSTD_API_DOMAIN} {
+	reverse_proxy control-plane:8080
+}
+
+import /etc/caddy/sites/*.caddy
