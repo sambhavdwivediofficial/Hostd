@@ -7,10 +7,10 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/sambhavdwivediofficial/hostd/agent/internal/communication"
-	"github.com/sambhavdwivediofficial/hostd/agent/internal/docker"
-	"github.com/sambhavdwivediofficial/hostd/agent/internal/executor"
-	"github.com/sambhavdwivediofficial/hostd/agent/internal/monitoring"
+	"github.com/sambhavdwivediofficial/Hostd/agent/internal/communication"
+	"github.com/sambhavdwivediofficial/Hostd/agent/internal/docker"
+	"github.com/sambhavdwivediofficial/Hostd/agent/internal/executor"
+	"github.com/sambhavdwivediofficial/Hostd/agent/internal/monitoring"
 )
 
 func main() {

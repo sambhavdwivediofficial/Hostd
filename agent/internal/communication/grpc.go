@@ -9,10 +9,10 @@ import (
 
 	"google.golang.org/grpc"
 
-	"github.com/sambhavdwivediofficial/hostd/agent/internal/docker"
-	"github.com/sambhavdwivediofficial/hostd/agent/internal/executor"
-	"github.com/sambhavdwivediofficial/hostd/agent/internal/monitoring"
-	"github.com/sambhavdwivediofficial/hostd/shared/proto/agentpb"
+	"github.com/sambhavdwivediofficial/Hostd/agent/internal/docker"
+	"github.com/sambhavdwivediofficial/Hostd/agent/internal/executor"
+	"github.com/sambhavdwivediofficial/Hostd/agent/internal/monitoring"
+	"github.com/sambhavdwivediofficial/Hostd/shared/proto/agentpb"
 )
 
 type Server struct {

@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package hostd.agent.v1;
 
-option go_package = "github.com/sambhavdwivediofficial/hostd/shared/proto/agentpb";
+option go_package = "github.com/sambhavdwivediofficial/Hostd/shared/proto/agentpb";
 
 service AgentService {
   rpc Deploy(DeployRequest) returns (stream DeployStatus);
