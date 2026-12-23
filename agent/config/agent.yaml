@@ -1,0 +1,7 @@
+server_id: ""
+grpc_port: 9090
+control_plane_url: ""
+shared_secret: ""
+log_level: info
+docker_socket: unix:///var/run/docker.sock
+heartbeat_interval_seconds: 15

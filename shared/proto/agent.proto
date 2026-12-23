@@ -5,31 +5,10 @@ package hostd.agent.v1;
 option go_package = "github.com/sambhavdwivediofficial/hostd/shared/proto/agentpb";
 
 service AgentService {
-  rpc Register(RegisterRequest) returns (RegisterResponse);
-  rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
   rpc Deploy(DeployRequest) returns (stream DeployStatus);
   rpc StreamLogs(LogsRequest) returns (stream LogLine);
   rpc GetMetrics(MetricsRequest) returns (MetricsResponse);
   rpc ExecuteCommand(CommandRequest) returns (CommandResponse);
-}
-
-message RegisterRequest {
-  string server_id = 1;
-  string shared_secret = 2;
-  string hostname = 3;
-}
-
-message RegisterResponse {
-  bool success = 1;
-  string session_token = 2;
-}
-
-message HeartbeatRequest {
-  string server_id = 1;
-}
-
-message HeartbeatResponse {
-  bool acknowledged = 1;
 }
 
 message DeployRequest {
@@ -70,8 +49,9 @@ message MetricsResponse {
 }
 
 message CommandRequest {
-  string command = 1;
-  repeated string args = 2;
+  string container_id = 1;
+  string command = 2;
+  repeated string args = 3;
 }
 
 message CommandResponse {
