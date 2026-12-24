@@ -47,16 +47,23 @@ func main() {
 
 	serverSvc := services.NewServerService(db)
 	deploymentSvc := services.NewDeploymentService(db)
+	domainSvc := services.NewDomainService(db)
+	sslSvc := services.NewSSLService(cfg.CaddyAdminAPI)
+	backupSvc := services.NewBackupService(db, cfg.S3Endpoint, cfg.S3Region, cfg.S3AccessKey, cfg.S3SecretKey, cfg.S3Bucket)
 
 	builder := deployment.NewBuilder(deploymentSvc, serverSvc, hub)
 	rollback := deployment.NewRollback(deploymentSvc, builder)
 
 	router := api.NewRouter(&api.Dependencies{
 		DB:            db,
+		Redis:         redisClient,
 		Tokens:        tokenManager,
 		Hub:           hub,
 		ServerSvc:     serverSvc,
 		DeploymentSvc: deploymentSvc,
+		DomainSvc:     domainSvc,
+		SSLSvc:        sslSvc,
+		BackupSvc:     backupSvc,
 		Builder:       builder,
 		Rollback:      rollback,
 	})

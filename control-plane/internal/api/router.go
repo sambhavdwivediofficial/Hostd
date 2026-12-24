@@ -5,6 +5,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 
 	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/api/handlers"
 	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/auth"
@@ -15,10 +16,14 @@ import (
 
 type Dependencies struct {
 	DB            *pgxpool.Pool
+	Redis         *redis.Client
 	Tokens        *auth.TokenManager
 	Hub           *ws.Hub
 	ServerSvc     *services.ServerService
 	DeploymentSvc *services.DeploymentService
+	DomainSvc     *services.DomainService
+	SSLSvc        *services.SSLService
+	BackupSvc     *services.BackupService
 	Builder       *deployment.Builder
 	Rollback      *deployment.Rollback
 }
@@ -33,6 +38,15 @@ func NewRouter(deps *Dependencies) http.Handler {
 	authHandler := handlers.NewAuthHandler(deps.DB, deps.Tokens)
 	serverHandler := handlers.NewServerHandler(deps.ServerSvc)
 	deploymentHandler := handlers.NewDeploymentHandler(deps.DeploymentSvc, deps.ServerSvc, deps.Builder, deps.Rollback)
+	domainHandler := handlers.NewDomainHandler(deps.DomainSvc, deps.DeploymentSvc, deps.ServerSvc, deps.SSLSvc)
+	sslHandler := handlers.NewSSLHandler(deps.DomainSvc, deps.SSLSvc)
+	monitoringHandler := handlers.NewMonitoringHandler(deps.ServerSvc, deps.Redis)
+	backupHandler := handlers.NewBackupHandler(deps.BackupSvc)
+	teamHandler := handlers.NewTeamHandler(deps.DB)
+	securityHandler := handlers.NewSecurityHandler(deps.DB)
+	fileHandler := handlers.NewFileHandler()
+	databaseHandler := handlers.NewDatabaseHandler(deps.DB)
+	terminalHandler := handlers.NewTerminalHandler(deps.ServerSvc)
 
 	requireAuth := auth.Middleware(deps.Tokens)
 
@@ -44,12 +58,34 @@ func NewRouter(deps *Dependencies) http.Handler {
 	mux.HandleFunc("POST /api/v1/servers/{id}/heartbeat", serverHandler.Heartbeat)
 	mux.Handle("POST /api/v1/servers", requireAuth(http.HandlerFunc(serverHandler.Create)))
 	mux.Handle("GET /api/v1/servers", requireAuth(http.HandlerFunc(serverHandler.List)))
+	mux.Handle("GET /api/v1/servers/{id}/metrics", requireAuth(http.HandlerFunc(monitoringHandler.GetMetrics)))
+	mux.Handle("POST /api/v1/servers/{id}/exec", requireAuth(http.HandlerFunc(terminalHandler.Execute)))
 
 	mux.Handle("POST /api/v1/deployments", requireAuth(http.HandlerFunc(deploymentHandler.Create)))
 	mux.Handle("GET /api/v1/deployments", requireAuth(http.HandlerFunc(deploymentHandler.List)))
 	mux.Handle("GET /api/v1/deployments/{id}", requireAuth(http.HandlerFunc(deploymentHandler.Get)))
 	mux.Handle("GET /api/v1/deployments/{id}/logs", requireAuth(http.HandlerFunc(deploymentHandler.Logs)))
 	mux.Handle("POST /api/v1/deployments/{id}/rollback", requireAuth(http.HandlerFunc(deploymentHandler.Rollback)))
+	mux.Handle("POST /api/v1/deployments/{id}/backups", requireAuth(http.HandlerFunc(backupHandler.Create)))
+	mux.Handle("GET /api/v1/deployments/{id}/backups", requireAuth(http.HandlerFunc(backupHandler.List)))
+	mux.Handle("GET /api/v1/deployments/{id}/files", requireAuth(http.HandlerFunc(fileHandler.List)))
+	mux.Handle("POST /api/v1/deployments/{id}/files", requireAuth(http.HandlerFunc(fileHandler.Upload)))
+	mux.Handle("GET /api/v1/deployments/{id}/files/download", requireAuth(http.HandlerFunc(fileHandler.Download)))
+
+	mux.Handle("POST /api/v1/domains", requireAuth(http.HandlerFunc(domainHandler.Create)))
+	mux.Handle("GET /api/v1/domains", requireAuth(http.HandlerFunc(domainHandler.List)))
+	mux.Handle("POST /api/v1/domains/{id}/verify", requireAuth(http.HandlerFunc(domainHandler.Verify)))
+	mux.Handle("DELETE /api/v1/domains/{id}", requireAuth(http.HandlerFunc(domainHandler.Delete)))
+	mux.Handle("GET /api/v1/domains/{id}/ssl-status", requireAuth(http.HandlerFunc(sslHandler.Status)))
+
+	mux.Handle("POST /api/v1/databases", requireAuth(http.HandlerFunc(databaseHandler.Create)))
+	mux.Handle("GET /api/v1/databases", requireAuth(http.HandlerFunc(databaseHandler.List)))
+
+	mux.Handle("POST /api/v1/teams/{id}/members", requireAuth(http.HandlerFunc(teamHandler.InviteMember)))
+	mux.Handle("GET /api/v1/teams/{id}/members", requireAuth(http.HandlerFunc(teamHandler.ListMembers)))
+	mux.Handle("DELETE /api/v1/teams/{id}/members/{user_id}", requireAuth(http.HandlerFunc(teamHandler.RemoveMember)))
+
+	mux.Handle("GET /api/v1/security/audit-logs", requireAuth(http.HandlerFunc(securityHandler.AuditLogs)))
 
 	mux.HandleFunc("GET /api/v1/status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
