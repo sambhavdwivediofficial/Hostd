@@ -84,6 +84,7 @@ func NewRouter(deps *Dependencies) http.Handler {
 	mux.Handle("POST /api/v1/teams/{id}/members", requireAuth(http.HandlerFunc(teamHandler.InviteMember)))
 	mux.Handle("GET /api/v1/teams/{id}/members", requireAuth(http.HandlerFunc(teamHandler.ListMembers)))
 	mux.Handle("DELETE /api/v1/teams/{id}/members/{user_id}", requireAuth(http.HandlerFunc(teamHandler.RemoveMember)))
+	mux.Handle("GET /api/v1/teams/mine", requireAuth(http.HandlerFunc(teamHandler.ListMine)))
 
 	mux.Handle("GET /api/v1/security/audit-logs", requireAuth(http.HandlerFunc(securityHandler.AuditLogs)))
 
