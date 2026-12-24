@@ -11,6 +11,7 @@ const links = [
   { href: "/dashboard/databases", label: "Databases" },
   { href: "/dashboard/backups", label: "Backups" },
   { href: "/dashboard/monitoring", label: "Monitoring" },
+  { href: "/dashboard/files", label: "Files" },
   { href: "/dashboard/security", label: "Security" },
   { href: "/dashboard/team", label: "Team" },
   { href: "/dashboard/settings", label: "Settings" },
