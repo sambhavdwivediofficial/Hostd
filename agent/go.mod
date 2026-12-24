@@ -3,7 +3,7 @@ module github.com/sambhavdwivediofficial/Hostd/agent
 go 1.26.0
 
 require (
-	github.com/docker/docker v27.3.1+incompatible
+	github.com/docker/docker v27.4.0+incompatible
 	github.com/docker/go-connections v0.5.0
 	github.com/sambhavdwivediofficial/Hostd/shared v0.0.0
 	github.com/shirou/gopsutil/v3 v3.24.5
