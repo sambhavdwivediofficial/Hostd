@@ -1,0 +1,4 @@
+host: 0.0.0.0
+port: 8080
+jwt_expiry: 24h
+agent_default_grpc_port: 9090
