@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/sambhavdwivediofficial/Hostd/agent/internal/communication"
@@ -13,7 +15,41 @@ import (
 	"github.com/sambhavdwivediofficial/Hostd/agent/internal/monitoring"
 )
 
+func loadDotEnvIfPresent(paths ...string) {
+	for _, path := range paths {
+		f, err := os.Open(path)
+		if err != nil {
+			continue
+		}
+
+		scanner := bufio.NewScanner(f)
+		for scanner.Scan() {
+			line := strings.TrimSpace(scanner.Text())
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			key, val, ok := strings.Cut(line, "=")
+			if !ok {
+				continue
+			}
+			key = strings.TrimSpace(key)
+			val = strings.Trim(strings.TrimSpace(val), `"'`)
+
+			if _, exists := os.LookupEnv(key); !exists {
+				_ = os.Setenv(key, val)
+			}
+		}
+		if err := scanner.Err(); err != nil {
+			log.Printf("failed reading %s: %v", path, err)
+		}
+		_ = f.Close()
+		return
+	}
+}
+
 func main() {
+	loadDotEnvIfPresent("../.env", ".env")
+
 	cfg, err := communication.LoadConfig("config/agent.yaml")
 	if err != nil {
 		log.Fatalf("failed to load config: %v", err)

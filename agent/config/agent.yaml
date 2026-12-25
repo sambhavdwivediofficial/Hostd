@@ -1,16 +1,7 @@
-# server_id: ""
-# grpc_port: 9090
-# control_plane_url: ""
-# shared_secret: ""
-# log_level: info
-# docker_socket: unix:///var/run/docker.sock
-# heartbeat_interval_seconds: 15
-
-
-# server_id: "a1187132-3fa4-4a80-b236-162a8a94d773"
-# grpc_port: 9090
-# control_plane_url: "http://localhost:8080"
-# shared_secret: "fcdbc85916d9856cc4c96b9028367e37ed4da91a1f0c5de89fd3b07d28b45861"
-# log_level: info
-# docker_socket: unix:///var/run/docker.sock
-# heartbeat_interval_seconds: 15
+server_id: ""
+grpc_port: 9090
+control_plane_url: "http://localhost:8080"
+shared_secret: ""
+log_level: info
+docker_socket: unix:///var/run/docker.sock
+heartbeat_interval_seconds: 15
