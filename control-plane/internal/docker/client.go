@@ -16,7 +16,13 @@ type AgentClient struct {
 }
 
 func Dial(address string) (*AgentClient, error) {
-	conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(address,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithDefaultCallOptions(
+			grpc.MaxCallSendMsgSize(50<<20),
+			grpc.MaxCallRecvMsgSize(50<<20),
+		),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to dial agent at %s: %w", address, err)
 	}
@@ -33,6 +39,10 @@ func (a *AgentClient) Close() error {
 
 func (a *AgentClient) Deploy(ctx context.Context, req *agentpb.DeployRequest) (agentpb.AgentService_DeployClient, error) {
 	return a.client.Deploy(ctx, req)
+}
+
+func (a *AgentClient) DeployStatic(ctx context.Context, req *agentpb.DeployStaticRequest) (agentpb.AgentService_DeployStaticClient, error) {
+	return a.client.DeployStatic(ctx, req)
 }
 
 func (a *AgentClient) StreamLogs(ctx context.Context, req *agentpb.LogsRequest) (agentpb.AgentService_StreamLogsClient, error) {

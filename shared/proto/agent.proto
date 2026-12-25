@@ -6,6 +6,7 @@ option go_package = "github.com/sambhavdwivediofficial/Hostd/shared/proto/agentp
 
 service AgentService {
   rpc Deploy(DeployRequest) returns (stream DeployStatus);
+  rpc DeployStatic(DeployStaticRequest) returns (stream DeployStatus);
   rpc StreamLogs(LogsRequest) returns (stream LogLine);
   rpc GetMetrics(MetricsRequest) returns (MetricsResponse);
   rpc ExecuteCommand(CommandRequest) returns (CommandResponse);
@@ -17,6 +18,14 @@ message DeployRequest {
   string git_ref = 3;
   string build_command = 4;
   map<string, string> environment = 5;
+  int32 host_port = 6;
+  int32 container_port = 7;
+}
+
+message DeployStaticRequest {
+  string deployment_id = 1;
+  bytes archive = 2;
+  int32 host_port = 3;
 }
 
 message DeployStatus {

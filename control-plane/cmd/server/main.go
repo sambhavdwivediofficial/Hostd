@@ -71,7 +71,7 @@ func main() {
 	sslSvc := services.NewSSLService(cfg.CaddyAdminAPI)
 	backupSvc := services.NewBackupService(db, cfg.S3Endpoint, cfg.S3Region, cfg.S3AccessKey, cfg.S3SecretKey, cfg.S3Bucket)
 
-	builder := deployment.NewBuilder(deploymentSvc, serverSvc, hub)
+	builder := deployment.NewBuilder(deploymentSvc, serverSvc, domainSvc, sslSvc, hub, cfg.AppsDomain)
 	rollback := deployment.NewRollback(deploymentSvc, builder)
 
 	router := api.NewRouter(&api.Dependencies{

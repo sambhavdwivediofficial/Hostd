@@ -43,7 +43,7 @@ export function Sidebar() {
               key={link.href}
               href={link.href}
               className={`sidebar-link ${active ? "active" : ""}`}
-              title={collapsed ? link.label : undefined}
+              data-tooltip={collapsed ? link.label : undefined}
             >
               <Icon />
               {!collapsed && <span>{link.label}</span>}

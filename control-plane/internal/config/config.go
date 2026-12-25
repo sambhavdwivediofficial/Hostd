@@ -11,6 +11,7 @@ type Config struct {
 	Host               string
 	Port               int
 	DashboardURL       string
+	AppsDomain         string
 	DatabaseURL        string
 	RedisURL           string
 	JWTSecret          string
@@ -31,6 +32,7 @@ func Load() (*Config, error) {
 		Host:         envOr("CONTROL_PLANE_HOST", "0.0.0.0"),
 		Port:         envIntOr("CONTROL_PLANE_PORT", 8080),
 		DashboardURL: envOr("DASHBOARD_URL", "http://localhost:3000"),
+		AppsDomain:   os.Getenv("APPS_DOMAIN"),
 	}
 
 	cfg.DatabaseURL = os.Getenv("DATABASE_URL")

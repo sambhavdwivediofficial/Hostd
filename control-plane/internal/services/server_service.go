@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -121,12 +122,20 @@ func (s *ServerService) ListByTeam(ctx context.Context, teamID string) ([]models
 	return servers, rows.Err()
 }
 
+func FormatAddress(ip string, port int) string {
+	host := ip
+	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
+		host = "[" + host + "]"
+	}
+	return fmt.Sprintf("%s:%d", host, port)
+}
+
 func (s *ServerService) Address(ctx context.Context, serverID string) (string, error) {
 	srv, err := s.GetByID(ctx, serverID)
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%s:%d", srv.IPAddress, srv.GRPCPort), nil
+	return FormatAddress(srv.IPAddress, srv.GRPCPort), nil
 }
 
 func (s *ServerService) IsTeamMember(ctx context.Context, teamID, userID string) (bool, error) {

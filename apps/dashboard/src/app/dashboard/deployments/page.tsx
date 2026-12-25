@@ -10,21 +10,29 @@ import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { DeploymentList } from "@/components/deployments/DeploymentList";
 import { DeploymentLogs } from "@/components/deployments/DeploymentLogs";
-import { ApiError } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { Deployment } from "@/types/deployment";
 
 export default function DeploymentsPage() {
   const { teamId } = useAuth();
-  const { deployments, loading, createDeployment } = useDeployments(teamId);
+  const { deployments, loading, createDeployment, refresh } = useDeployments(teamId);
   const { servers } = useServers(teamId);
   const [open, setOpen] = useState(false);
+  const [staticOpen, setStaticOpen] = useState(false);
   const [selected, setSelected] = useState<Deployment | null>(null);
 
   const [serverId, setServerId] = useState("");
   const [repoUrl, setRepoUrl] = useState("");
   const [gitRef, setGitRef] = useState("main");
+  const [containerPort, setContainerPort] = useState("3000");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  const [staticServerId, setStaticServerId] = useState("");
+  const [staticName, setStaticName] = useState("");
+  const [staticFile, setStaticFile] = useState<File | null>(null);
+  const [staticError, setStaticError] = useState("");
+  const [staticSubmitting, setStaticSubmitting] = useState(false);
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
@@ -32,7 +40,12 @@ export default function DeploymentsPage() {
     setError("");
     setSubmitting(true);
     try {
-      await createDeployment(teamId, { server_id: serverId, repo_url: repoUrl, git_ref: gitRef });
+      await createDeployment(teamId, {
+        server_id: serverId,
+        repo_url: repoUrl,
+        git_ref: gitRef,
+        container_port: Number(containerPort) || 3000,
+      });
       setOpen(false);
       setRepoUrl("");
     } catch (err) {
@@ -42,14 +55,39 @@ export default function DeploymentsPage() {
     }
   }
 
+  async function handleStaticCreate(e: FormEvent) {
+    e.preventDefault();
+    if (!teamId || !staticServerId || !staticFile) return;
+    setStaticError("");
+    setStaticSubmitting(true);
+    try {
+      const form = new FormData();
+      form.append("server_id", staticServerId);
+      form.append("name", staticName);
+      form.append("file", staticFile);
+      await api.postForm(`/api/v1/deployments/static?team_id=${teamId}`, form);
+      setStaticOpen(false);
+      setStaticName("");
+      setStaticFile(null);
+      await refresh();
+    } catch (err) {
+      setStaticError(err instanceof ApiError ? err.message : "failed to upload static site");
+    } finally {
+      setStaticSubmitting(false);
+    }
+  }
+
   return (
     <div>
       <div className="page-header">
         <div>
           <h1 className="page-title">Deployments</h1>
-          <p className="page-subtitle">Deploy a GitHub repository to one of your servers.</p>
+          <p className="page-subtitle">Deploy a GitHub repository, or upload a static site.</p>
         </div>
         <div className="page-actions">
+          <Button variant="secondary" onClick={() => setStaticOpen(true)} disabled={servers.length === 0}>
+            Upload static site
+          </Button>
           <Button onClick={() => setOpen(true)} disabled={servers.length === 0}>
             New deployment
           </Button>
@@ -90,6 +128,15 @@ export default function DeploymentsPage() {
             <span>Branch</span>
             <input value={gitRef} onChange={(e) => setGitRef(e.target.value)} />
           </label>
+          <label className="field">
+            <span>App port (what your app listens on inside the container)</span>
+            <input
+              type="number"
+              value={containerPort}
+              onChange={(e) => setContainerPort(e.target.value)}
+              placeholder="3000"
+            />
+          </label>
           {error && <p className="field-error">{error}</p>}
           <Button type="submit" className="btn-full" disabled={submitting}>
             {submitting ? "Starting..." : "Deploy"}
@@ -97,8 +144,57 @@ export default function DeploymentsPage() {
         </form>
       </Modal>
 
+      <Modal open={staticOpen} onClose={() => setStaticOpen(false)} title="Upload a static site">
+        <form onSubmit={handleStaticCreate}>
+          <label className="field">
+            <span>Server</span>
+            <select value={staticServerId} onChange={(e) => setStaticServerId(e.target.value)} required>
+              <option value="">Select a server</option>
+              {servers.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>Site name</span>
+            <input
+              value={staticName}
+              onChange={(e) => setStaticName(e.target.value)}
+              placeholder="my-landing-page"
+              required
+            />
+          </label>
+          <label className="field">
+            <span>Zip file (must contain index.html at the root)</span>
+            <input
+              type="file"
+              accept=".zip"
+              onChange={(e) => setStaticFile(e.target.files?.[0] || null)}
+              required
+            />
+          </label>
+          {staticError && <p className="field-error">{staticError}</p>}
+          <Button type="submit" className="btn-full" disabled={staticSubmitting}>
+            {staticSubmitting ? "Uploading..." : "Upload and deploy"}
+          </Button>
+        </form>
+      </Modal>
+
       <Modal open={!!selected} onClose={() => setSelected(null)} title={selected?.repo_url}>
-        {selected && <DeploymentLogs deploymentId={selected.id} />}
+        {selected && (
+          <div>
+            {selected.kind === "static" ? (
+              <p className="field-hint" style={{ marginTop: 0 }}>
+                Static sites don&apos;t stream build logs. Check the Domains tab for the live link
+                once status is &quot;running&quot;.
+              </p>
+            ) : (
+              <DeploymentLogs deploymentId={selected.id} />
+            )}
+          </div>
+        )}
       </Modal>
     </div>
   );

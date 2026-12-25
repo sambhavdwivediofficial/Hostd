@@ -1,0 +1,3 @@
+ALTER TABLE deployments ADD COLUMN kind TEXT NOT NULL DEFAULT 'git';
+ALTER TABLE deployments ADD COLUMN host_port INTEGER;
+ALTER TABLE deployments ADD COLUMN container_port INTEGER NOT NULL DEFAULT 3000;

@@ -25,11 +25,12 @@ func NewDeploymentHandler(deployments *services.DeploymentService, servers *serv
 }
 
 type createDeploymentRequest struct {
-	ServerID     string            `json:"server_id"`
-	RepoURL      string            `json:"repo_url"`
-	GitRef       string            `json:"git_ref"`
-	BuildCommand string            `json:"build_command"`
-	Environment  map[string]string `json:"environment"`
+	ServerID      string            `json:"server_id"`
+	RepoURL       string            `json:"repo_url"`
+	GitRef        string            `json:"git_ref"`
+	BuildCommand  string            `json:"build_command"`
+	ContainerPort int               `json:"container_port"`
+	Environment   map[string]string `json:"environment"`
 }
 
 func (h *DeploymentHandler) Create(w http.ResponseWriter, r *http.Request) {
@@ -65,18 +66,92 @@ func (h *DeploymentHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "server_id and repo_url are required")
 		return
 	}
-
 	if req.GitRef == "" {
 		req.GitRef = "main"
 	}
+	if req.ContainerPort == 0 {
+		req.ContainerPort = 3000
+	}
 
-	d, err := h.deployments.Create(r.Context(), teamID, req.ServerID, req.RepoURL, req.GitRef, req.BuildCommand, req.Environment)
+	hostPort, err := h.deployments.NextHostPort(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	d, err := h.deployments.Create(r.Context(), teamID, req.ServerID, "git", req.RepoURL, req.GitRef, req.BuildCommand, req.Environment, hostPort, req.ContainerPort)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
 	go h.builder.Run(context.Background(), d.ID)
+
+	writeJSON(w, http.StatusAccepted, d)
+}
+
+func (h *DeploymentHandler) CreateStatic(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	teamID := r.URL.Query().Get("team_id")
+	if teamID == "" {
+		writeError(w, http.StatusBadRequest, "team_id query parameter is required")
+		return
+	}
+
+	isMember, err := h.servers.IsTeamMember(r.Context(), teamID, claims.UserID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !isMember {
+		writeError(w, http.StatusForbidden, "not a member of this team")
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, 50<<20)
+	if err := r.ParseMultipartForm(50 << 20); err != nil {
+		writeError(w, http.StatusBadRequest, "upload too large or invalid")
+		return
+	}
+
+	serverID := r.FormValue("server_id")
+	name := r.FormValue("name")
+	if serverID == "" || name == "" {
+		writeError(w, http.StatusBadRequest, "server_id and name are required")
+		return
+	}
+
+	file, _, err := r.FormFile("file")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "a zip file is required")
+		return
+	}
+	defer file.Close()
+
+	archive, err := io.ReadAll(file)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "failed to read uploaded file")
+		return
+	}
+
+	hostPort, err := h.deployments.NextHostPort(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	d, err := h.deployments.Create(r.Context(), teamID, serverID, "static", name, "", "", nil, hostPort, 80)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	go h.builder.RunStatic(context.Background(), d.ID, archive)
 
 	writeJSON(w, http.StatusAccepted, d)
 }

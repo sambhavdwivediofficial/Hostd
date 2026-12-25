@@ -36,6 +36,7 @@ export function useDeployments(teamId: string | null) {
         repo_url: string;
         git_ref?: string;
         build_command?: string;
+        container_port?: number;
         environment?: Record<string, string>;
       }
     ) => {

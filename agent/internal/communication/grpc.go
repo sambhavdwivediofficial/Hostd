@@ -39,7 +39,7 @@ func StartGRPCServer(cfg *Config, srv *Server) error {
 		return fmt.Errorf("failed to listen on port %d: %w", cfg.GRPCPort, err)
 	}
 
-	grpcServer := grpc.NewServer()
+	grpcServer := grpc.NewServer(grpc.MaxRecvMsgSize(50 << 20))
 	agentpb.RegisterAgentServiceServer(grpcServer, srv)
 
 	return grpcServer.Serve(listener)
@@ -100,10 +100,16 @@ func (s *Server) Deploy(req *agentpb.DeployRequest, stream agentpb.AgentService_
 		_ = s.docker.StopAndRemove(ctx, existing)
 	}
 
+	ports := map[string]string{}
+	if req.HostPort > 0 && req.ContainerPort > 0 {
+		ports[fmt.Sprintf("%d", req.HostPort)] = fmt.Sprintf("%d", req.ContainerPort)
+	}
+
 	containerID, err := s.docker.RunContainer(ctx, docker.ContainerSpec{
 		Name:  containerName,
 		Image: imageTag,
 		Env:   req.Environment,
+		Ports: ports,
 	})
 	if err != nil {
 		_ = send("failed", err.Error(), true, false)
