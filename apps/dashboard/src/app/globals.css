@@ -7,16 +7,16 @@
 
   --border: rgba(255, 255, 255, 0.07);
   --border-strong: rgba(255, 255, 255, 0.13);
-  --border-focus: rgba(124, 108, 255, 0.55);
+  --border-focus: rgba(255, 255, 255, 0.35);
 
   --text: #fafafa;
   --text-secondary: #a0a0ab;
   --text-muted: #6b6b76;
 
-  --accent: #7c6cff;
-  --accent-hover: #6a5aef;
-  --accent-soft: rgba(124, 108, 255, 0.12);
-  --accent-text: #ab9dff;
+  --accent: #fafafa;
+  --accent-hover: #e4e4e7;
+  --accent-soft: rgba(255, 255, 255, 0.08);
+  --accent-text: #fafafa;
 
   --danger: #f2534c;
   --danger-hover: #d9433d;
@@ -84,7 +84,7 @@ a:hover {
 
 .btn-primary {
   background: var(--accent);
-  color: #ffffff;
+  color: #09090b;
   border-color: var(--accent);
   font-weight: 600;
 }
@@ -275,12 +275,14 @@ a:hover {
 }
 
 .auth-switch a {
-  color: var(--accent-text);
-  font-weight: 500;
+  color: var(--text);
+  font-weight: 600;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.3);
 }
 
 .auth-switch a:hover {
-  color: var(--accent);
+  color: var(--accent-text);
+  border-bottom-color: var(--accent-text);
 }
 
 .auth-stagger {
@@ -449,8 +451,9 @@ a:hover {
 }
 
 .sidebar-link.active {
-  background: var(--accent-soft);
-  color: var(--accent-text);
+  background: var(--bg-hover);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
 }
 
 .dashboard-main {
@@ -649,7 +652,7 @@ a:hover {
 .badge-deploying,
 .badge-provisioning {
   background: var(--accent-soft);
-  color: var(--accent-text);
+  color: var(--text-secondary);
 }
 
 .badge-rolled_back {
@@ -676,7 +679,7 @@ a:hover {
   width: 16px;
   height: 16px;
   border: 2px solid var(--border-strong);
-  border-top-color: var(--accent);
+  border-top-color: var(--text);
   border-radius: 50%;
   animation: spin 0.7s linear infinite;
   display: inline-block;
@@ -709,7 +712,7 @@ a:hover {
   font-size: 72px;
   font-weight: 700;
   letter-spacing: -0.04em;
-  color: var(--accent-text);
+  color: var(--text);
   line-height: 1;
   margin-bottom: 16px;
 }
