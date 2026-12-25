@@ -6,7 +6,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useServers } from "@/hooks/useServers";
 import { Card } from "@/components/ui/Card";
 import { MetricsChart } from "@/components/monitoring/MetricsChart";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 
 interface Snapshot {
   cpu_percent: number;
@@ -22,6 +22,7 @@ export default function MonitoringPage() {
   const [serverId, setServerId] = useState("");
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
   const refresh = useCallback(async () => {
     if (!serverId) return;
@@ -29,6 +30,10 @@ export default function MonitoringPage() {
     try {
       const data = await api.get<Snapshot>(`/api/v1/servers/${serverId}/metrics`);
       setSnapshot(data);
+      setError("");
+    } catch (err) {
+      setSnapshot(null);
+      setError(err instanceof ApiError ? err.message : "server is not reachable yet");
     } finally {
       setLoading(false);
     }
@@ -76,7 +81,7 @@ export default function MonitoringPage() {
             <p className="stat-sub">Uptime: {uptimeHours} hours</p>
           </div>
         ) : (
-          <p className="empty-state">No metrics available yet.</p>
+          <p className="empty-state">{error || "No metrics available yet."}</p>
         )}
       </Card>
     </div>

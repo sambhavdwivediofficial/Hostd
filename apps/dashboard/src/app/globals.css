@@ -729,3 +729,59 @@ a:hover {
   margin: 0 0 28px 0;
   line-height: 1.6;
 }
+
+
+
+
+.sidebar {
+  transition: width 0.18s ease;
+}
+
+.sidebar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 12px 24px 12px;
+}
+
+.sidebar-toggle {
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.sidebar-toggle:hover {
+  color: var(--text);
+  background: var(--bg-elevated);
+}
+
+.sidebar-link {
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.sidebar-link svg {
+  flex-shrink: 0;
+}
+
+.sidebar-collapsed {
+  width: 68px;
+}
+
+.sidebar-collapsed .sidebar-top {
+  justify-content: center;
+  padding: 4px 0 24px 0;
+}
+
+.sidebar-collapsed .sidebar-link {
+  justify-content: center;
+  padding: 9px 0;
+}

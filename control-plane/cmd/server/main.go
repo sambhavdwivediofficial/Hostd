@@ -16,10 +16,11 @@ import (
 	ws "github.com/sambhavdwivediofficial/Hostd/control-plane/internal/websocket"
 )
 
-func enableCORS(next http.Handler) http.Handler {
+func enableCORS(dashboardURL string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
-		if origin == "http://localhost:3000" || origin == "http://127.0.0.1:3000" {
+		allowed := origin == dashboardURL || origin == "http://localhost:3000" || origin == "http://127.0.0.1:3000"
+		if allowed {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
 		}
@@ -91,7 +92,7 @@ func main() {
 
 	server := &http.Server{
 		Addr:         addr,
-		Handler:      enableCORS(router),
+		Handler:      enableCORS(cfg.DashboardURL, router),
 		ReadTimeout:  15 * time.Second,
 		WriteTimeout: 0,
 	}

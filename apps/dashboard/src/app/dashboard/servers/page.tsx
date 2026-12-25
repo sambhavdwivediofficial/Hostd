@@ -11,8 +11,10 @@ import { api, ApiError } from "@/lib/api";
 import { Server } from "@/types/server";
 
 interface CreatedServer extends Server {
-  shared_secret?: string;
+  shared_secret: string;
 }
+
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080";
 
 export default function ServersPage() {
   const { teamId } = useAuth();
@@ -46,6 +48,13 @@ export default function ServersPage() {
     setError("");
   }
 
+  const installCommand = created
+    ? `curl -sL https://raw.githubusercontent.com/sambhavdwivediofficial/Hostd/main/infra/scripts/install-agent.sh | sudo bash -s -- \\
+  --control-plane-url ${API_BASE_URL} \\
+  --server-id ${created.id} \\
+  --shared-secret ${created.shared_secret}`
+    : "";
+
   return (
     <div>
       <div className="page-header">
@@ -64,13 +73,14 @@ export default function ServersPage() {
         {created ? (
           <div>
             <p className="field-hint" style={{ marginTop: 0 }}>
-              Run this on your server to connect it. The secret is shown only once.
+              Run this on your VPS over SSH. The secret below is shown only once — copy it now.
             </p>
             <div className="log-viewer" style={{ fontSize: "12px" }}>
-              CONTROL_PLANE_URL=https://your-control-plane
-              {"\n"}AGENT_SERVER_ID={created.id}
-              {"\n"}AGENT_SHARED_SECRET={created.shared_secret}
+              {installCommand}
             </div>
+            <p className="field-hint">
+              This server will show as <strong>online</strong> on this page once the agent connects.
+            </p>
             <div style={{ marginTop: 16 }}>
               <Button className="btn-full" onClick={closeCreateModal}>
                 Done

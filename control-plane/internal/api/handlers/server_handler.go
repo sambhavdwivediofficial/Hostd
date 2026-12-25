@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/auth"
+	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/models"
 	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/services"
 )
 
@@ -19,6 +20,11 @@ func NewServerHandler(servers *services.ServerService) *ServerHandler {
 
 type createServerRequest struct {
 	Name string `json:"name"`
+}
+
+type createServerResponse struct {
+	*models.Server
+	SharedSecret string `json:"shared_secret"`
 }
 
 func (h *ServerHandler) Create(w http.ResponseWriter, r *http.Request) {
@@ -56,7 +62,10 @@ func (h *ServerHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, server)
+	writeJSON(w, http.StatusCreated, createServerResponse{
+		Server:       server,
+		SharedSecret: server.SharedSecret,
+	})
 }
 
 func (h *ServerHandler) List(w http.ResponseWriter, r *http.Request) {
