@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/api"
@@ -15,6 +18,39 @@ import (
 	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/services"
 	ws "github.com/sambhavdwivediofficial/Hostd/control-plane/internal/websocket"
 )
+
+func loadDotEnvIfPresent(paths ...string) {
+	for _, path := range paths {
+		f, err := os.Open(path)
+		if err != nil {
+			continue
+		}
+
+		scanner := bufio.NewScanner(f)
+		for scanner.Scan() {
+			line := strings.TrimSpace(scanner.Text())
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			key, val, ok := strings.Cut(line, "=")
+			if !ok {
+				continue
+			}
+			key = strings.TrimSpace(key)
+			val = strings.Trim(strings.TrimSpace(val), `"'`)
+
+			if _, exists := os.LookupEnv(key); !exists {
+				_ = os.Setenv(key, val)
+			}
+		}
+		if err := scanner.Err(); err != nil {
+			log.Printf("failed reading %s: %v", path, err)
+		}
+		_ = f.Close()
+		return
+	}
+}
+
 
 func enableCORS(dashboardURL string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -37,6 +73,8 @@ func enableCORS(dashboardURL string, next http.Handler) http.Handler {
 }
 
 func main() {
+	loadDotEnvIfPresent("../.env", ".env")
+
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatalf("failed to load config: %v", err)
