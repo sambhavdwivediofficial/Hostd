@@ -122,6 +122,21 @@ func (s *ServerService) ListByTeam(ctx context.Context, teamID string) ([]models
 	return servers, rows.Err()
 }
 
+func (s *ServerService) Delete(ctx context.Context, id string) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM servers WHERE id = $1`, id)
+	return err
+}
+
+func (s *ServerService) MarkStaleOffline(ctx context.Context, staleAfterSeconds int) error {
+	_, err := s.db.Exec(ctx, `
+		UPDATE servers
+		SET status = 'offline'
+		WHERE status = 'online'
+		  AND (last_heartbeat_at IS NULL OR last_heartbeat_at < now() - ($1 || ' seconds')::interval)
+	`, staleAfterSeconds)
+	return err
+}
+
 func FormatAddress(ip string, port int) string {
 	host := ip
 	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {

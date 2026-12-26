@@ -59,6 +59,7 @@ func NewRouter(deps *Dependencies) http.Handler {
 	mux.Handle("POST /api/v1/servers", requireAuth(http.HandlerFunc(serverHandler.Create)))
 	mux.Handle("GET /api/v1/servers", requireAuth(http.HandlerFunc(serverHandler.List)))
 	mux.Handle("GET /api/v1/servers/{id}/metrics", requireAuth(http.HandlerFunc(monitoringHandler.GetMetrics)))
+	mux.Handle("DELETE /api/v1/servers/{id}", requireAuth(http.HandlerFunc(serverHandler.Delete)))
 	mux.Handle("POST /api/v1/servers/{id}/exec", requireAuth(http.HandlerFunc(terminalHandler.Execute)))
 
 	mux.Handle("POST /api/v1/deployments", requireAuth(http.HandlerFunc(deploymentHandler.Create)))

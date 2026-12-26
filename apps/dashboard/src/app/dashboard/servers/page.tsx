@@ -42,6 +42,11 @@ export default function ServersPage() {
     }
   }
 
+  async function handleDelete(id: string) {
+    await api.delete(`/api/v1/servers/${id}`);
+    await refresh();
+  }
+
   function closeCreateModal() {
     setOpen(false);
     setCreated(null);
@@ -67,7 +72,11 @@ export default function ServersPage() {
         </div>
       </div>
 
-      {loading ? <p className="empty-state">Loading...</p> : <ServerList servers={servers} />}
+      {loading ? (
+        <p className="empty-state">Loading...</p>
+      ) : (
+        <ServerList servers={servers} onDelete={handleDelete} />
+      )}
 
       <Modal open={open} onClose={closeCreateModal} title={created ? "Install the agent" : "Add a server"}>
         {created ? (

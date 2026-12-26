@@ -104,6 +104,15 @@ func main() {
 	go hub.Run()
 
 	serverSvc := services.NewServerService(db)
+	go func() {
+		ticker := time.NewTicker(15 * time.Second)
+		defer ticker.Stop()
+		for range ticker.C {
+			if err := serverSvc.MarkStaleOffline(context.Background(), 45); err != nil {
+				log.Printf("sweeper: failed to mark stale servers offline: %v", err)
+			}
+		}
+	}()
 	deploymentSvc := services.NewDeploymentService(db)
 	domainSvc := services.NewDomainService(db)
 	sslSvc := services.NewSSLService(cfg.CaddyAdminAPI)

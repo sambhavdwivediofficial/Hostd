@@ -5,12 +5,3 @@
 # log_level: info
 # docker_socket: unix:///var/run/docker.sock
 # heartbeat_interval_seconds: 15
-
-
-# server_id: "b93480e8-59a8-4d89-bfc6-7ad083ffc9a1"
-# grpc_port: 9090
-# control_plane_url: "http://localhost:8080"
-# shared_secret: "3143ace4454544a37ce4a04435b2b0197050fd0c3e23c5c87e566f51fff70a02"
-# log_level: info
-# docker_socket: unix:///var/run/docker.sock
-# heartbeat_interval_seconds: 15
