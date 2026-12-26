@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 
 	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/domain"
@@ -107,8 +108,7 @@ func (h *DomainHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
 	if err := h.ssl.RemoveSite(r.Context(), id); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
+		log.Printf("domain delete: caddy removal failed for %s (continuing anyway): %v", id, err)
 	}
 
 	if err := h.domains.Delete(r.Context(), id); err != nil {

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
+	"strings"
 
 	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/docker"
 	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/models"
@@ -150,6 +152,17 @@ func (b *Builder) autoDomain(ctx context.Context, d *models.Deployment) {
 		return
 	}
 
+	srv, err := b.servers.GetByID(ctx, d.ServerID)
+	if err != nil {
+		log.Printf("builder: failed to resolve server for auto domain: %v", err)
+		return
+	}
+
+	if isLoopbackOrEmpty(srv.IPAddress) {
+		log.Printf("builder: skipping auto domain for %s — server %q is local (not reachable from the internet)", d.ID, srv.Name)
+		return
+	}
+
 	hostname := fmt.Sprintf("app-%s.%s", d.ID[:8], b.appsDomain)
 
 	domain, err := b.domains.Create(ctx, d.ID, hostname)
@@ -158,17 +171,22 @@ func (b *Builder) autoDomain(ctx context.Context, d *models.Deployment) {
 		return
 	}
 
-	srv, err := b.servers.GetByID(ctx, d.ServerID)
-	if err != nil {
-		log.Printf("builder: failed to resolve server for auto domain: %v", err)
-		return
-	}
-
 	upstream := services.FormatAddress(srv.IPAddress, d.HostPort)
 
 	if err := b.ssl.AddSite(ctx, domain.ID, hostname, upstream); err != nil {
 		log.Printf("builder: failed to configure caddy for %s: %v", d.ID, err)
 	}
+}
+
+func isLoopbackOrEmpty(ip string) bool {
+	if ip == "" {
+		return true
+	}
+	parsed := net.ParseIP(strings.Trim(ip, "[]"))
+	if parsed == nil {
+		return false
+	}
+	return parsed.IsLoopback()
 }
 
 func (b *Builder) fail(ctx context.Context, deploymentID, message string) {
