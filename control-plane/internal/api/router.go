@@ -44,7 +44,7 @@ func NewRouter(deps *Dependencies) http.Handler {
 	backupHandler := handlers.NewBackupHandler(deps.BackupSvc)
 	teamHandler := handlers.NewTeamHandler(deps.DB)
 	securityHandler := handlers.NewSecurityHandler(deps.DB)
-	fileHandler := handlers.NewFileHandler()
+	fileHandler := handlers.NewFileHandler(deps.DeploymentSvc, deps.ServerSvc)
 	databaseHandler := handlers.NewDatabaseHandler(deps.DB)
 	terminalHandler := handlers.NewTerminalHandler(deps.ServerSvc)
 

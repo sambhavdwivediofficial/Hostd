@@ -7,8 +7,8 @@ interface ServerCardProps {
 export function ServerCard({ server }: ServerCardProps) {
   return (
     <div className="card">
-      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10 }}>
-        <strong>{server.name}</strong>
+      <div className="server-card-head">
+        <strong className="server-card-name">{server.name}</strong>
         <span className={`badge badge-${server.status}`}>{server.status}</span>
       </div>
       <p className="table-mono" style={{ margin: "4px 0" }}>

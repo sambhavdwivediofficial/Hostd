@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { ChangeEvent, DragEvent, FormEvent, useEffect, useRef, useState } from "react";
 
 import { useAuth } from "@/hooks/useAuth";
 import { useDeployments } from "@/hooks/useDeployments";
@@ -11,6 +11,8 @@ import { Modal } from "@/components/ui/Modal";
 import { DeploymentList } from "@/components/deployments/DeploymentList";
 import { DeploymentLogs } from "@/components/deployments/DeploymentLogs";
 import { api, ApiError } from "@/lib/api";
+import { buildZip } from "@/lib/zip";
+import { CollectedFile, collectFromDataTransfer, collectFromFileList } from "@/lib/fileCollect";
 import { Deployment } from "@/types/deployment";
 
 export default function DeploymentsPage() {
@@ -30,9 +32,18 @@ export default function DeploymentsPage() {
 
   const [staticServerId, setStaticServerId] = useState("");
   const [staticName, setStaticName] = useState("");
-  const [staticFile, setStaticFile] = useState<File | null>(null);
+  const [collected, setCollected] = useState<CollectedFile[]>([]);
+  const [dragging, setDragging] = useState(false);
   const [staticError, setStaticError] = useState("");
   const [staticSubmitting, setStaticSubmitting] = useState(false);
+  const folderInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (folderInputRef.current) {
+      folderInputRef.current.setAttribute("webkitdirectory", "");
+      folderInputRef.current.setAttribute("directory", "");
+    }
+  }, []);
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
@@ -55,20 +66,51 @@ export default function DeploymentsPage() {
     }
   }
 
+  function closeStaticModal() {
+    setStaticOpen(false);
+    setCollected([]);
+    setStaticName("");
+    setStaticError("");
+  }
+
+  async function handleFolderPicked(e: ChangeEvent<HTMLInputElement>) {
+    if (!e.target.files) return;
+    setCollected(await collectFromFileList(e.target.files));
+  }
+
+  async function handleDrop(e: DragEvent<HTMLDivElement>) {
+    e.preventDefault();
+    setDragging(false);
+    if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
+      setCollected(await collectFromDataTransfer(e.dataTransfer.items));
+    } else if (e.dataTransfer.files) {
+      setCollected(await collectFromFileList(e.dataTransfer.files));
+    }
+  }
+
+  const totalSize = collected.reduce((sum, c) => sum + c.file.size, 0);
+  const hasIndex = collected.some((c) => c.path.toLowerCase().endsWith("index.html"));
+
   async function handleStaticCreate(e: FormEvent) {
     e.preventDefault();
-    if (!teamId || !staticServerId || !staticFile) return;
+    if (!teamId || !staticServerId || collected.length === 0) return;
     setStaticError("");
     setStaticSubmitting(true);
     try {
+      const entries = await Promise.all(
+        collected.map(async (c) => ({
+          path: c.path,
+          data: new Uint8Array(await c.file.arrayBuffer()),
+        }))
+      );
+      const zipBlob = await buildZip(entries);
+
       const form = new FormData();
       form.append("server_id", staticServerId);
-      form.append("name", staticName);
-      form.append("file", staticFile);
+      form.append("name", staticName || "static-site");
+      form.append("file", zipBlob, "site.zip");
       await api.postForm(`/api/v1/deployments/static?team_id=${teamId}`, form);
-      setStaticOpen(false);
-      setStaticName("");
-      setStaticFile(null);
+      closeStaticModal();
       await refresh();
     } catch (err) {
       setStaticError(err instanceof ApiError ? err.message : "failed to upload static site");
@@ -82,7 +124,7 @@ export default function DeploymentsPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">Deployments</h1>
-          <p className="page-subtitle">Deploy a GitHub repository, or upload a static site.</p>
+          <p className="page-subtitle">Deploy a GitHub repository, or drop a static site folder.</p>
         </div>
         <div className="page-actions">
           <Button variant="secondary" onClick={() => setStaticOpen(true)} disabled={servers.length === 0}>
@@ -98,7 +140,7 @@ export default function DeploymentsPage() {
         {loading ? (
           <p className="empty-state">Loading...</p>
         ) : (
-          <DeploymentList deployments={deployments} onSelect={setSelected} />
+          <DeploymentList deployments={deployments} servers={servers} onSelect={setSelected} />
         )}
       </Card>
 
@@ -144,7 +186,7 @@ export default function DeploymentsPage() {
         </form>
       </Modal>
 
-      <Modal open={staticOpen} onClose={() => setStaticOpen(false)} title="Upload a static site">
+      <Modal open={staticOpen} onClose={closeStaticModal} title="Upload a static site">
         <form onSubmit={handleStaticCreate}>
           <label className="field">
             <span>Server</span>
@@ -166,17 +208,50 @@ export default function DeploymentsPage() {
               required
             />
           </label>
-          <label className="field">
-            <span>Zip file (must contain index.html at the root)</span>
+
+          <div
+            className={`dropzone ${dragging ? "dropzone-active" : ""}`}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={handleDrop}
+          >
+            {collected.length === 0 ? (
+              <>
+                <p className="dropzone-title">Drag and drop your site folder here</p>
+                <p className="dropzone-subtitle">or</p>
+                <Button type="button" variant="secondary" onClick={() => folderInputRef.current?.click()}>
+                  Choose a folder
+                </Button>
+              </>
+            ) : (
+              <>
+                <p className="dropzone-title">
+                  {collected.length} files selected ({(totalSize / 1024).toFixed(1)} KB)
+                </p>
+                {!hasIndex && (
+                  <p className="field-error" style={{ margin: "8px 0 0 0" }}>
+                    No index.html found at the root — your site may not load.
+                  </p>
+                )}
+                <Button type="button" variant="secondary" onClick={() => setCollected([])}>
+                  Clear and pick again
+                </Button>
+              </>
+            )}
             <input
+              ref={folderInputRef}
               type="file"
-              accept=".zip"
-              onChange={(e) => setStaticFile(e.target.files?.[0] || null)}
-              required
+              multiple
+              style={{ display: "none" }}
+              onChange={handleFolderPicked}
             />
-          </label>
+          </div>
+
           {staticError && <p className="field-error">{staticError}</p>}
-          <Button type="submit" className="btn-full" disabled={staticSubmitting}>
+          <Button type="submit" className="btn-full" disabled={staticSubmitting || collected.length === 0}>
             {staticSubmitting ? "Uploading..." : "Upload and deploy"}
           </Button>
         </form>
@@ -187,8 +262,8 @@ export default function DeploymentsPage() {
           <div>
             {selected.kind === "static" ? (
               <p className="field-hint" style={{ marginTop: 0 }}>
-                Static sites don&apos;t stream build logs. Check the Domains tab for the live link
-                once status is &quot;running&quot;.
+                Static sites don&apos;t stream build logs. Check the Preview column once status is
+                &quot;running&quot;.
               </p>
             ) : (
               <DeploymentLogs deploymentId={selected.id} />
