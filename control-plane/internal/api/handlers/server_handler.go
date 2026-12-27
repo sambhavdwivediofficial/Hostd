@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"log"
 	"net"
 	"net/http"
 
@@ -119,6 +120,7 @@ func (h *ServerHandler) Register(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.servers.Confirm(r.Context(), req.ServerID, req.SharedSecret, ip, req.GRPCPort); err != nil {
+		log.Printf("agent registration failed for server_id=%s from %s: %v", req.ServerID, ip, err)
 		writeError(w, http.StatusUnauthorized, err.Error())
 		return
 	}

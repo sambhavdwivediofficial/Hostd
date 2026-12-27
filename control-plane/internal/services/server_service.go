@@ -51,6 +51,14 @@ func (s *ServerService) Create(ctx context.Context, teamID, name string) (*model
 }
 
 func (s *ServerService) Confirm(ctx context.Context, serverID, sharedSecret, ipAddress string, grpcPort int) error {
+	var exists bool
+	if err := s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM servers WHERE id = $1)`, serverID).Scan(&exists); err != nil {
+		return fmt.Errorf("failed to check server: %w", err)
+	}
+	if !exists {
+		return fmt.Errorf("server id %s does not exist in the database — it was probably deleted/reset; create a new server in the dashboard and copy its fresh id/secret into agent.yaml", serverID)
+	}
+
 	tag, err := s.db.Exec(ctx, `
 		UPDATE servers
 		SET ip_address = $1, grpc_port = $2, status = 'online', last_heartbeat_at = now()
@@ -60,7 +68,7 @@ func (s *ServerService) Confirm(ctx context.Context, serverID, sharedSecret, ipA
 		return fmt.Errorf("failed to confirm server: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
-		return fmt.Errorf("server not found or shared secret mismatch")
+		return fmt.Errorf("shared secret does not match server id %s — re-copy the exact secret shown when that server was created", serverID)
 	}
 	return nil
 }
@@ -132,7 +140,7 @@ func (s *ServerService) MarkStaleOffline(ctx context.Context, staleAfterSeconds 
 		UPDATE servers
 		SET status = 'offline'
 		WHERE status = 'online'
-		  AND (last_heartbeat_at IS NULL OR last_heartbeat_at < now() - ($1 || ' seconds')::interval)
+		  AND (last_heartbeat_at IS NULL OR last_heartbeat_at < now() - make_interval(secs => $1))
 	`, staleAfterSeconds)
 	return err
 }

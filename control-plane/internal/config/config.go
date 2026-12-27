@@ -8,23 +8,24 @@ import (
 )
 
 type Config struct {
-	Host               string
-	Port               int
-	DashboardURL       string
-	AppsDomain         string
-	DatabaseURL        string
-	RedisURL           string
-	JWTSecret          string
-	JWTExpiry          time.Duration
-	AgentSharedSecret  string
-	CaddyAdminAPI      string
-	GitHubClientID     string
-	GitHubClientSecret string
-	S3Endpoint         string
-	S3Region           string
-	S3AccessKey        string
-	S3SecretKey        string
-	S3Bucket           string
+	Host                string
+	Port                int
+	DashboardURL        string
+	AppsDomain          string
+	DatabaseURL         string
+	RedisURL            string
+	JWTSecret           string
+	JWTExpiry           time.Duration
+	AgentSharedSecret   string
+	CaddyAdminAPI       string
+	GitHubClientID      string
+	GitHubClientSecret  string
+	GitHubWebhookSecret string
+	S3Endpoint          string
+	S3Region            string
+	S3AccessKey         string
+	S3SecretKey         string
+	S3Bucket            string
 }
 
 func Load() (*Config, error) {
@@ -55,6 +56,7 @@ func Load() (*Config, error) {
 	cfg.CaddyAdminAPI = envOr("CADDY_ADMIN_API", "http://caddy:2019")
 	cfg.GitHubClientID = os.Getenv("GITHUB_OAUTH_CLIENT_ID")
 	cfg.GitHubClientSecret = os.Getenv("GITHUB_OAUTH_CLIENT_SECRET")
+	cfg.GitHubWebhookSecret = os.Getenv("GITHUB_WEBHOOK_SECRET")
 	cfg.S3Endpoint = os.Getenv("S3_ENDPOINT")
 	cfg.S3Region = os.Getenv("S3_REGION")
 	cfg.S3AccessKey = os.Getenv("S3_ACCESS_KEY")

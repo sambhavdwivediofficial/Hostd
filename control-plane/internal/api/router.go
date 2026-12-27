@@ -15,17 +15,18 @@ import (
 )
 
 type Dependencies struct {
-	DB            *pgxpool.Pool
-	Redis         *redis.Client
-	Tokens        *auth.TokenManager
-	Hub           *ws.Hub
-	ServerSvc     *services.ServerService
-	DeploymentSvc *services.DeploymentService
-	DomainSvc     *services.DomainService
-	SSLSvc        *services.SSLService
-	BackupSvc     *services.BackupService
-	Builder       *deployment.Builder
-	Rollback      *deployment.Rollback
+	DB                  *pgxpool.Pool
+	Redis               *redis.Client
+	Tokens              *auth.TokenManager
+	Hub                 *ws.Hub
+	ServerSvc           *services.ServerService
+	DeploymentSvc       *services.DeploymentService
+	DomainSvc           *services.DomainService
+	SSLSvc              *services.SSLService
+	BackupSvc           *services.BackupService
+	Builder             *deployment.Builder
+	Rollback            *deployment.Rollback
+	GitHubWebhookSecret string
 }
 
 var upgrader = websocket.Upgrader{
@@ -47,6 +48,7 @@ func NewRouter(deps *Dependencies) http.Handler {
 	fileHandler := handlers.NewFileHandler(deps.DeploymentSvc, deps.ServerSvc)
 	databaseHandler := handlers.NewDatabaseHandler(deps.DB)
 	terminalHandler := handlers.NewTerminalHandler(deps.ServerSvc)
+	webhookHandler := handlers.NewWebhookHandler(deps.DeploymentSvc, deps.Builder, deps.GitHubWebhookSecret)
 
 	requireAuth := auth.Middleware(deps.Tokens)
 
@@ -58,8 +60,8 @@ func NewRouter(deps *Dependencies) http.Handler {
 	mux.HandleFunc("POST /api/v1/servers/{id}/heartbeat", serverHandler.Heartbeat)
 	mux.Handle("POST /api/v1/servers", requireAuth(http.HandlerFunc(serverHandler.Create)))
 	mux.Handle("GET /api/v1/servers", requireAuth(http.HandlerFunc(serverHandler.List)))
-	mux.Handle("GET /api/v1/servers/{id}/metrics", requireAuth(http.HandlerFunc(monitoringHandler.GetMetrics)))
 	mux.Handle("DELETE /api/v1/servers/{id}", requireAuth(http.HandlerFunc(serverHandler.Delete)))
+	mux.Handle("GET /api/v1/servers/{id}/metrics", requireAuth(http.HandlerFunc(monitoringHandler.GetMetrics)))
 	mux.Handle("POST /api/v1/servers/{id}/exec", requireAuth(http.HandlerFunc(terminalHandler.Execute)))
 
 	mux.Handle("POST /api/v1/deployments", requireAuth(http.HandlerFunc(deploymentHandler.Create)))
@@ -90,6 +92,8 @@ func NewRouter(deps *Dependencies) http.Handler {
 	mux.Handle("GET /api/v1/teams/mine", requireAuth(http.HandlerFunc(teamHandler.ListMine)))
 
 	mux.Handle("GET /api/v1/security/audit-logs", requireAuth(http.HandlerFunc(securityHandler.AuditLogs)))
+
+	mux.HandleFunc("POST /api/v1/webhooks/github", webhookHandler.GitHub)
 
 	mux.HandleFunc("GET /api/v1/status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

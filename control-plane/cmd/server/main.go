@@ -122,17 +122,18 @@ func main() {
 	rollback := deployment.NewRollback(deploymentSvc, builder)
 
 	router := api.NewRouter(&api.Dependencies{
-		DB:            db,
-		Redis:         redisClient,
-		Tokens:        tokenManager,
-		Hub:           hub,
-		ServerSvc:     serverSvc,
-		DeploymentSvc: deploymentSvc,
-		DomainSvc:     domainSvc,
-		SSLSvc:        sslSvc,
-		BackupSvc:     backupSvc,
-		Builder:       builder,
-		Rollback:      rollback,
+		DB:                  db,
+		Redis:               redisClient,
+		Tokens:              tokenManager,
+		Hub:                 hub,
+		ServerSvc:           serverSvc,
+		DeploymentSvc:       deploymentSvc,
+		DomainSvc:           domainSvc,
+		SSLSvc:              sslSvc,
+		BackupSvc:           backupSvc,
+		Builder:             builder,
+		Rollback:            rollback,
+		GitHubWebhookSecret: cfg.GitHubWebhookSecret,
 	})
 
 	addr := fmt.Sprintf("%s:%d", cfg.Host, cfg.Port)

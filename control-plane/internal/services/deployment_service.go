@@ -113,3 +113,26 @@ func (s *DeploymentService) LastSuccessfulBefore(ctx context.Context, serverID, 
 	}
 	return d, nil
 }
+
+func (s *DeploymentService) LatestByRepo(ctx context.Context, repoURL string) ([]models.Deployment, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT DISTINCT ON (server_id) `+deploymentColumns+`
+		FROM deployments
+		WHERE repo_url = $1 AND kind = 'git'
+		ORDER BY server_id, created_at DESC
+	`, repoURL)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var deployments []models.Deployment
+	for rows.Next() {
+		d, err := scanDeployment(rows)
+		if err != nil {
+			return nil, err
+		}
+		deployments = append(deployments, *d)
+	}
+	return deployments, rows.Err()
+}
