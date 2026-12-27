@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -51,9 +52,11 @@ func NewRouter(deps *Dependencies) http.Handler {
 	webhookHandler := handlers.NewWebhookHandler(deps.DeploymentSvc, deps.Builder, deps.GitHubWebhookSecret)
 
 	requireAuth := auth.Middleware(deps.Tokens)
+	loginLimiter := auth.NewRateLimiter(deps.Redis, 10, 5*time.Minute)
+	registerLimiter := auth.NewRateLimiter(deps.Redis, 5, time.Hour)
 
-	mux.HandleFunc("POST /api/v1/auth/register", authHandler.Register)
-	mux.HandleFunc("POST /api/v1/auth/login", authHandler.Login)
+	mux.Handle("POST /api/v1/auth/register", registerLimiter.Middleware("register")(http.HandlerFunc(authHandler.Register)))
+	mux.Handle("POST /api/v1/auth/login", loginLimiter.Middleware("login")(http.HandlerFunc(authHandler.Login)))
 	mux.Handle("GET /api/v1/auth/me", requireAuth(http.HandlerFunc(authHandler.Me)))
 
 	mux.HandleFunc("POST /api/v1/servers/register", serverHandler.Register)
