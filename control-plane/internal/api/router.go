@@ -28,6 +28,9 @@ type Dependencies struct {
 	Builder             *deployment.Builder
 	Rollback            *deployment.Rollback
 	GitHubWebhookSecret string
+	GitHubClientID      string
+	GitHubClientSecret  string
+	DashboardURL        string
 }
 
 var upgrader = websocket.Upgrader{
@@ -37,7 +40,8 @@ var upgrader = websocket.Upgrader{
 func NewRouter(deps *Dependencies) http.Handler {
 	mux := http.NewServeMux()
 
-	authHandler := handlers.NewAuthHandler(deps.DB, deps.Tokens)
+	githubOAuth := auth.NewGitHubOAuth(deps.GitHubClientID, deps.GitHubClientSecret)
+	authHandler := handlers.NewAuthHandler(deps.DB, deps.Tokens, githubOAuth, deps.Redis, deps.DashboardURL)
 	serverHandler := handlers.NewServerHandler(deps.ServerSvc)
 	deploymentHandler := handlers.NewDeploymentHandler(deps.DeploymentSvc, deps.ServerSvc, deps.Builder, deps.Rollback)
 	domainHandler := handlers.NewDomainHandler(deps.DomainSvc, deps.DeploymentSvc, deps.ServerSvc, deps.SSLSvc)
@@ -58,6 +62,8 @@ func NewRouter(deps *Dependencies) http.Handler {
 	mux.Handle("POST /api/v1/auth/register", registerLimiter.Middleware("register")(http.HandlerFunc(authHandler.Register)))
 	mux.Handle("POST /api/v1/auth/login", loginLimiter.Middleware("login")(http.HandlerFunc(authHandler.Login)))
 	mux.Handle("GET /api/v1/auth/me", requireAuth(http.HandlerFunc(authHandler.Me)))
+	mux.HandleFunc("GET /api/v1/auth/github", authHandler.GitHubLogin)
+	mux.HandleFunc("GET /api/v1/auth/github/callback", authHandler.GitHubCallback)
 
 	mux.HandleFunc("POST /api/v1/servers/register", serverHandler.Register)
 	mux.HandleFunc("POST /api/v1/servers/{id}/heartbeat", serverHandler.Heartbeat)

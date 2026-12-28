@@ -58,6 +58,15 @@ export default function LoginPage() {
             </p>
           </div>
 
+          <a
+            href={`${process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080"}/api/v1/auth/github`}
+            className="btn btn-secondary btn-full"
+            style={{ marginBottom: 18, textDecoration: "none" }}
+          >
+            Continue with GitHub
+          </a>
+          <div className="auth-divider">or</div>
+
           <form onSubmit={handleSubmit} noValidate>
             <label className="field auth-stagger" style={stagger(1)}>
               <span>Email address</span>

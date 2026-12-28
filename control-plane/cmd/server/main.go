@@ -134,6 +134,9 @@ func main() {
 		Builder:             builder,
 		Rollback:            rollback,
 		GitHubWebhookSecret: cfg.GitHubWebhookSecret,
+		GitHubClientID:      cfg.GitHubClientID,
+		GitHubClientSecret:  cfg.GitHubClientSecret,
+		DashboardURL:        cfg.DashboardURL,
 	})
 
 	addr := fmt.Sprintf("%s:%d", cfg.Host, cfg.Port)
