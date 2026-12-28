@@ -21,6 +21,10 @@ type Config struct {
 	GitHubClientID      string
 	GitHubClientSecret  string
 	GitHubWebhookSecret string
+	SMTPHost            string
+	SMTPPort            string
+	SMTPUser            string
+	SMTPPassword        string
 	S3Endpoint          string
 	S3Region            string
 	S3AccessKey         string
@@ -57,6 +61,10 @@ func Load() (*Config, error) {
 	cfg.GitHubClientID = os.Getenv("GITHUB_OAUTH_CLIENT_ID")
 	cfg.GitHubClientSecret = os.Getenv("GITHUB_OAUTH_CLIENT_SECRET")
 	cfg.GitHubWebhookSecret = os.Getenv("GITHUB_WEBHOOK_SECRET")
+	cfg.SMTPHost = os.Getenv("SMTP_HOST")
+	cfg.SMTPPort = envOr("SMTP_PORT", "587")
+	cfg.SMTPUser = os.Getenv("SMTP_USER")
+	cfg.SMTPPassword = os.Getenv("SMTP_PASSWORD")
 	cfg.S3Endpoint = os.Getenv("S3_ENDPOINT")
 	cfg.S3Region = os.Getenv("S3_REGION")
 	cfg.S3AccessKey = os.Getenv("S3_ACCESS_KEY")

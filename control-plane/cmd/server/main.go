@@ -14,6 +14,7 @@ import (
 	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/auth"
 	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/config"
 	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/database"
+	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/mailer"
 	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/deployment"
 	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/services"
 	ws "github.com/sambhavdwivediofficial/Hostd/control-plane/internal/websocket"
@@ -120,6 +121,7 @@ func main() {
 
 	builder := deployment.NewBuilder(deploymentSvc, serverSvc, domainSvc, sslSvc, hub, cfg.AppsDomain)
 	rollback := deployment.NewRollback(deploymentSvc, builder)
+	mailerSvc := mailer.NewMailer(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUser, cfg.SMTPPassword)
 
 	router := api.NewRouter(&api.Dependencies{
 		DB:                  db,
@@ -136,6 +138,7 @@ func main() {
 		GitHubWebhookSecret: cfg.GitHubWebhookSecret,
 		GitHubClientID:      cfg.GitHubClientID,
 		GitHubClientSecret:  cfg.GitHubClientSecret,
+		Mailer:              mailerSvc,
 		DashboardURL:        cfg.DashboardURL,
 	})
 

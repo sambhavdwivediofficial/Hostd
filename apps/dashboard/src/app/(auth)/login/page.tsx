@@ -1,26 +1,55 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useState, CSSProperties } from "react";
+import { useSearchParams } from "next/navigation";
+import { FormEvent, useEffect, useState, CSSProperties } from "react";
 
 import logoImg from "./img.png";
 import { useAuth } from "@/hooks/useAuth";
-import { ApiError } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 
 export default function LoginPage() {
   const { login } = useAuth();
+  const searchParams = useSearchParams();
+  const [mode, setMode] = useState<"password" | "magic">("password");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
+  const [info, setInfo] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (searchParams.get("verified") === "1") {
+      setInfo("Your email has been verified. You can sign in now.");
+    }
+  }, [searchParams]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError("");
+    setInfo("");
     const trimmedEmail = email.trim();
+
+    if (mode === "magic") {
+      if (!trimmedEmail) {
+        setError("Enter your email.");
+        return;
+      }
+      setSubmitting(true);
+      try {
+        await api.post("/api/v1/auth/magic-link", { email: trimmedEmail });
+        setInfo("If that email is registered, a sign-in link has been sent. Check your inbox.");
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : "failed to send sign-in link");
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     if (!trimmedEmail || !password) {
       setError("Enter your email and password.");
       return;
@@ -88,39 +117,71 @@ export default function LoginPage() {
               />
             </label>
 
-            <label className="field auth-stagger" style={stagger(2)}>
-              <span>Password</span>
-              <div className="field-password">
-                <input
-                  type={showPassword ? "text" : "password"}
-                  placeholder="Enter your password"
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                />
-                <button
-                  type="button"
-                  className="field-toggle"
-                  onClick={() => setShowPassword((v) => !v)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  tabIndex={-1}
-                >
-                  {showPassword ? <EyeOffIcon /> : <EyeIcon />}
-                </button>
-              </div>
-            </label>
+            {mode === "password" && (
+              <label className="field auth-stagger" style={stagger(2)}>
+                <span>Password</span>
+                <div className="field-password">
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    placeholder="Enter your password"
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="field-toggle"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    tabIndex={-1}
+                  >
+                    {showPassword ? <EyeOffIcon /> : <EyeIcon />}
+                  </button>
+                </div>
+              </label>
+            )}
 
             {error && <p className="field-error">{error}</p>}
+            {info && (
+              <p className="field-hint" style={{ marginTop: -10 }}>
+                {info}
+              </p>
+            )}
 
             <div className="auth-stagger" style={stagger(3)}>
               <Button type="submit" className="btn-full" disabled={submitting}>
-                {submitting ? "Signing in..." : "Sign in"}
+                {submitting
+                  ? "Please wait..."
+                  : mode === "magic"
+                    ? "Email me a sign-in link"
+                    : "Sign in"}
               </Button>
             </div>
           </form>
 
           <p className="auth-switch auth-stagger" style={stagger(4)}>
+            <button
+              type="button"
+              onClick={() => {
+                setMode(mode === "password" ? "magic" : "password");
+                setError("");
+                setInfo("");
+              }}
+              style={{
+                background: "none",
+                border: "none",
+                color: "var(--text-secondary)",
+                cursor: "pointer",
+                fontSize: 13,
+                textDecoration: "underline",
+              }}
+            >
+              {mode === "password" ? "Sign in with an email link instead" : "Sign in with a password instead"}
+            </button>
+          </p>
+
+          <p className="auth-switch auth-stagger" style={stagger(5)}>
             Don&apos;t have an account? <Link href="/register">Create one</Link>
           </p>
         </Card>

@@ -11,6 +11,7 @@ import (
 	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/api/handlers"
 	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/auth"
 	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/deployment"
+	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/mailer"
 	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/services"
 	ws "github.com/sambhavdwivediofficial/Hostd/control-plane/internal/websocket"
 )
@@ -31,6 +32,7 @@ type Dependencies struct {
 	GitHubClientID      string
 	GitHubClientSecret  string
 	DashboardURL        string
+	Mailer              *mailer.Mailer
 }
 
 var upgrader = websocket.Upgrader{
@@ -41,7 +43,7 @@ func NewRouter(deps *Dependencies) http.Handler {
 	mux := http.NewServeMux()
 
 	githubOAuth := auth.NewGitHubOAuth(deps.GitHubClientID, deps.GitHubClientSecret)
-	authHandler := handlers.NewAuthHandler(deps.DB, deps.Tokens, githubOAuth, deps.Redis, deps.DashboardURL)
+	authHandler := handlers.NewAuthHandler(deps.DB, deps.Tokens, githubOAuth, deps.Redis, deps.DashboardURL, deps.Mailer)
 	serverHandler := handlers.NewServerHandler(deps.ServerSvc)
 	deploymentHandler := handlers.NewDeploymentHandler(deps.DeploymentSvc, deps.ServerSvc, deps.Builder, deps.Rollback)
 	domainHandler := handlers.NewDomainHandler(deps.DomainSvc, deps.DeploymentSvc, deps.ServerSvc, deps.SSLSvc)
@@ -58,12 +60,17 @@ func NewRouter(deps *Dependencies) http.Handler {
 	requireAuth := auth.Middleware(deps.Tokens)
 	loginLimiter := auth.NewRateLimiter(deps.Redis, 10, 5*time.Minute)
 	registerLimiter := auth.NewRateLimiter(deps.Redis, 5, time.Hour)
+	magicLimiter := auth.NewRateLimiter(deps.Redis, 5, 15*time.Minute)
 
 	mux.Handle("POST /api/v1/auth/register", registerLimiter.Middleware("register")(http.HandlerFunc(authHandler.Register)))
 	mux.Handle("POST /api/v1/auth/login", loginLimiter.Middleware("login")(http.HandlerFunc(authHandler.Login)))
 	mux.Handle("GET /api/v1/auth/me", requireAuth(http.HandlerFunc(authHandler.Me)))
 	mux.HandleFunc("GET /api/v1/auth/github", authHandler.GitHubLogin)
 	mux.HandleFunc("GET /api/v1/auth/github/callback", authHandler.GitHubCallback)
+	mux.HandleFunc("GET /api/v1/auth/verify", authHandler.VerifyEmail)
+	mux.Handle("POST /api/v1/auth/resend-verification", requireAuth(http.HandlerFunc(authHandler.ResendVerification)))
+	mux.Handle("POST /api/v1/auth/magic-link", magicLimiter.Middleware("magic-link")(http.HandlerFunc(authHandler.RequestMagicLink)))
+	mux.HandleFunc("GET /api/v1/auth/magic-login", authHandler.MagicLogin)
 
 	mux.HandleFunc("POST /api/v1/servers/register", serverHandler.Register)
 	mux.HandleFunc("POST /api/v1/servers/{id}/heartbeat", serverHandler.Heartbeat)
