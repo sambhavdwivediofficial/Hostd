@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 
 import logoImg from "./img.png";
 import { useAuth } from "@/hooks/useAuth";
+import { useGuestOnly } from "@/hooks/useGuestOnly";
 import { api, ApiError } from "@/lib/api";
 import { isValidEmail } from "@/lib/validate";
 import { Button } from "@/components/ui/Button";
@@ -30,6 +31,7 @@ export default function LoginPage() {
 }
 
 function LoginPageInner() {
+  const checkingGuest = useGuestOnly();
   const { completeAuth } = useAuth();
   const searchParams = useSearchParams();
   const prefilledEmail = searchParams.get("email") || "";
@@ -44,6 +46,7 @@ function LoginPageInner() {
   const [pending, setPending] = useState<PendingState | null>(null);
 
   useEffect(() => {
+    if (checkingGuest) return;
     if (inviteToken) {
       sessionStorage.setItem(INVITE_KEY, inviteToken);
     }
@@ -62,7 +65,7 @@ function LoginPageInner() {
       sessionStorage.removeItem(STORAGE_KEY);
     }
     setStatus("form");
-  }, [inviteToken]);
+  }, [inviteToken, checkingGuest]);
 
   function clearPending() {
     sessionStorage.removeItem(STORAGE_KEY);
@@ -104,7 +107,7 @@ function LoginPageInner() {
 
   const stagger = (i: number) => ({ "--i": i } as CSSProperties);
 
-  if (status === "checking") {
+  if (checkingGuest || status === "checking") {
     return (
       <div className="auth-page">
         <span className="spinner" />

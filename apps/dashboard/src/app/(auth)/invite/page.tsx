@@ -94,9 +94,9 @@ function InvitePageInner() {
     <div className="auth-page">
       <div className="auth-wrapper">
         <Card className="auth-card auth-card--pro">
-          <h1 className="auth-heading">You're invited</h1>
-          <p className="auth-subtitle">
-            You've been invited to join <strong>{info.team_name}</strong> on HOSTD as{" "}
+          <h1 className="auth-heading">You&apos;re invited</h1>
+          <p className="auth-subtitle" style={{ marginBottom: 24 }}>
+            You&apos;ve been invited to join <strong>{info.team_name}</strong> on HOSTD as{" "}
             <strong>{info.email}</strong>.
           </p>
 
@@ -109,8 +109,8 @@ function InvitePageInner() {
               </Button>
             ) : (
               <p className="field-hint" style={{ marginTop: 0 }}>
-                You're signed in as {user?.email}, but this invite is for {info.email}. Sign out
-                and sign in with that email to accept.
+                You&apos;re signed in as {user?.email}, but this invite is for {info.email}. Sign
+                out and sign in with that email to accept.
               </p>
             )
           ) : info.account_exists ? (

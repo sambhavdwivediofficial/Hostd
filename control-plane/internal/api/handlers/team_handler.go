@@ -19,6 +19,8 @@ import (
 	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/validate"
 )
 
+const maxTeamMembers = 20
+
 type TeamHandler struct {
 	db           *pgxpool.Pool
 	mailer       *mailer.Mailer
@@ -47,6 +49,18 @@ func (h *TeamHandler) InviteMember(w http.ResponseWriter, r *http.Request) {
 	err := h.db.QueryRow(r.Context(), `SELECT role FROM team_members WHERE team_id = $1 AND user_id = $2`, teamID, claims.UserID).Scan(&callerRole)
 	if err != nil || !team.HasAtLeast(callerRole, team.RoleAdmin) {
 		writeError(w, http.StatusForbidden, "only team admins can invite members")
+		return
+	}
+
+	var memberCount int
+	if err := h.db.QueryRow(r.Context(), `SELECT COUNT(*) FROM team_members WHERE team_id = $1`, teamID).Scan(&memberCount); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	var pendingCount int
+	h.db.QueryRow(r.Context(), `SELECT COUNT(*) FROM team_invites WHERE team_id = $1 AND status = 'pending' AND expires_at > now()`, teamID).Scan(&pendingCount)
+	if memberCount+pendingCount >= maxTeamMembers {
+		writeError(w, http.StatusForbidden, fmt.Sprintf("this team has reached the maximum of %d members", maxTeamMembers))
 		return
 	}
 
@@ -183,6 +197,13 @@ func (h *TeamHandler) AcceptInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var memberCount int
+	h.db.QueryRow(r.Context(), `SELECT COUNT(*) FROM team_members WHERE team_id = $1`, teamID).Scan(&memberCount)
+	if memberCount >= maxTeamMembers {
+		writeError(w, http.StatusForbidden, fmt.Sprintf("this team has reached the maximum of %d members", maxTeamMembers))
+		return
+	}
+
 	_, err = h.db.Exec(r.Context(), `
 		INSERT INTO team_members (team_id, user_id, role) VALUES ($1, $2, $3)
 		ON CONFLICT (team_id, user_id) DO NOTHING
@@ -207,6 +228,13 @@ type memberView struct {
 	JoinedAt  time.Time `json:"joined_at"`
 }
 
+func displayRole(role string) string {
+	if role == team.RoleOwner {
+		return "admin"
+	}
+	return role
+}
+
 func (h *TeamHandler) ListMembers(w http.ResponseWriter, r *http.Request) {
 	teamID := r.PathValue("id")
 
@@ -223,11 +251,13 @@ func (h *TeamHandler) ListMembers(w http.ResponseWriter, r *http.Request) {
 	var members []memberView
 	for rows.Next() {
 		var m memberView
-		if err := rows.Scan(&m.UserID, &m.Email, &m.Name, &m.Role, &m.JoinedAt); err != nil {
+		var rawRole string
+		if err := rows.Scan(&m.UserID, &m.Email, &m.Name, &rawRole, &m.JoinedAt); err != nil {
 			rows.Close()
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		m.Role = displayRole(rawRole)
 		m.Status = "active"
 		members = append(members, m)
 	}
@@ -255,7 +285,7 @@ func (h *TeamHandler) ListMembers(w http.ResponseWriter, r *http.Request) {
 				members = append(members, memberView{
 					Email:     email,
 					Name:      email,
-					Role:      role,
+					Role:      displayRole(role),
 					Status:    status,
 					SendCount: sendCount,
 					JoinedAt:  expiresAt,
