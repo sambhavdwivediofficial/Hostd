@@ -39,6 +39,15 @@ var upgrader = websocket.Upgrader{
 	CheckOrigin: func(r *http.Request) bool { return true },
 }
 
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		next.ServeHTTP(w, r)
+	})
+}
+
 func NewRouter(deps *Dependencies) http.Handler {
 	mux := http.NewServeMux()
 
@@ -50,7 +59,7 @@ func NewRouter(deps *Dependencies) http.Handler {
 	sslHandler := handlers.NewSSLHandler(deps.DomainSvc, deps.SSLSvc)
 	monitoringHandler := handlers.NewMonitoringHandler(deps.ServerSvc, deps.Redis)
 	backupHandler := handlers.NewBackupHandler(deps.BackupSvc)
-	teamHandler := handlers.NewTeamHandler(deps.DB, deps.Mailer)
+	teamHandler := handlers.NewTeamHandler(deps.DB, deps.Mailer, deps.DashboardURL)
 	securityHandler := handlers.NewSecurityHandler(deps.DB)
 	fileHandler := handlers.NewFileHandler(deps.DeploymentSvc, deps.ServerSvc)
 	databaseHandler := handlers.NewDatabaseHandler(deps.DB)
@@ -105,7 +114,8 @@ func NewRouter(deps *Dependencies) http.Handler {
 	mux.Handle("GET /api/v1/teams/{id}/members", requireAuth(http.HandlerFunc(teamHandler.ListMembers)))
 	mux.Handle("DELETE /api/v1/teams/{id}/members/{user_id}", requireAuth(http.HandlerFunc(teamHandler.RemoveMember)))
 	mux.Handle("GET /api/v1/teams/mine", requireAuth(http.HandlerFunc(teamHandler.ListMine)))
-	mux.HandleFunc("GET /api/v1/teams/invites/accept", teamHandler.AcceptInvite)
+	mux.HandleFunc("GET /api/v1/teams/invites/info", teamHandler.InviteInfo)
+	mux.Handle("POST /api/v1/teams/invites/accept", requireAuth(http.HandlerFunc(teamHandler.AcceptInvite)))
 
 	mux.Handle("GET /api/v1/security/audit-logs", requireAuth(http.HandlerFunc(securityHandler.AuditLogs)))
 
@@ -135,5 +145,5 @@ func NewRouter(deps *Dependencies) http.Handler {
 		go client.ReadPump()
 	})
 
-	return mux
+	return securityHeaders(mux)
 }

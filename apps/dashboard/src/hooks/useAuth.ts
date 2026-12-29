@@ -14,6 +14,8 @@ interface Team {
   created_at: string;
 }
 
+const INVITE_KEY = "hostd_invite_token";
+
 export function useAuth() {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
@@ -47,6 +49,17 @@ export function useAuth() {
     async (token: string) => {
       setToken(token);
       await loadSession();
+
+      const inviteToken = sessionStorage.getItem(INVITE_KEY);
+      if (inviteToken) {
+        sessionStorage.removeItem(INVITE_KEY);
+        try {
+          await api.post("/api/v1/teams/invites/accept", { token: inviteToken });
+        } catch {
+          // invite may have expired or already been used; proceed anyway
+        }
+      }
+
       router.push("/dashboard");
     },
     [router, loadSession]

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useEffect, useState, CSSProperties } from "react";
+import { Suspense, FormEvent, useEffect, useState, CSSProperties } from "react";
+import { useSearchParams } from "next/navigation";
 
 import logoImg from "./img.png";
 import { useAuth } from "@/hooks/useAuth";
@@ -12,6 +13,7 @@ import { Card } from "@/components/ui/Card";
 import { ConfirmationWait } from "@/components/auth/ConfirmationWait";
 
 const STORAGE_KEY = "hostd_pending_login";
+const INVITE_KEY = "hostd_invite_token";
 
 interface PendingState {
   token: string;
@@ -20,8 +22,21 @@ interface PendingState {
 }
 
 export default function LoginPage() {
+  return (
+    <Suspense fallback={null}>
+      <LoginPageInner />
+    </Suspense>
+  );
+}
+
+function LoginPageInner() {
   const { completeAuth } = useAuth();
-  const [email, setEmail] = useState("");
+  const searchParams = useSearchParams();
+  const prefilledEmail = searchParams.get("email") || "";
+  const inviteToken = searchParams.get("invite");
+
+  const [status, setStatus] = useState<"checking" | "form" | "pending">("checking");
+  const [email, setEmail] = useState(prefilledEmail);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
@@ -29,19 +44,25 @@ export default function LoginPage() {
   const [pending, setPending] = useState<PendingState | null>(null);
 
   useEffect(() => {
+    if (inviteToken) {
+      sessionStorage.setItem(INVITE_KEY, inviteToken);
+    }
     const raw = sessionStorage.getItem(STORAGE_KEY);
-    if (!raw) return;
-    try {
-      const saved: PendingState = JSON.parse(raw);
-      if (saved.expiresAt > Date.now()) {
-        setPending(saved);
-      } else {
-        sessionStorage.removeItem(STORAGE_KEY);
+    if (raw) {
+      try {
+        const saved: PendingState = JSON.parse(raw);
+        if (saved.expiresAt > Date.now()) {
+          setPending(saved);
+          setStatus("pending");
+          return;
+        }
+      } catch {
+        // ignore malformed state
       }
-    } catch {
       sessionStorage.removeItem(STORAGE_KEY);
     }
-  }, []);
+    setStatus("form");
+  }, [inviteToken]);
 
   function clearPending() {
     sessionStorage.removeItem(STORAGE_KEY);
@@ -73,6 +94,7 @@ export default function LoginPage() {
       };
       sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       setPending(state);
+      setStatus("pending");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Invalid email or password.");
     } finally {
@@ -82,7 +104,15 @@ export default function LoginPage() {
 
   const stagger = (i: number) => ({ "--i": i } as CSSProperties);
 
-  if (pending) {
+  if (status === "checking") {
+    return (
+      <div className="auth-page">
+        <span className="spinner" />
+      </div>
+    );
+  }
+
+  if (status === "pending" && pending) {
     return (
       <div className="auth-page">
         <div className="auth-wrapper">
@@ -98,6 +128,7 @@ export default function LoginPage() {
               }}
               onExpired={() => {
                 clearPending();
+                setStatus("form");
                 setError("That link expired. Please sign in again.");
               }}
             />
@@ -154,6 +185,7 @@ export default function LoginPage() {
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                readOnly={!!prefilledEmail}
                 required
               />
             </label>

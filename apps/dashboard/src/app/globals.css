@@ -974,3 +974,12 @@ a:hover {
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
+
+.badge-expired {
+  background: var(--danger-soft);
+  color: #fb7185;
+}
+
+.badge {
+  transition: background 0.25s ease, color 0.25s ease;
+}

@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/auth"
@@ -20,12 +20,13 @@ import (
 )
 
 type TeamHandler struct {
-	db     *pgxpool.Pool
-	mailer *mailer.Mailer
+	db           *pgxpool.Pool
+	mailer       *mailer.Mailer
+	dashboardURL string
 }
 
-func NewTeamHandler(db *pgxpool.Pool, mailSvc *mailer.Mailer) *TeamHandler {
-	return &TeamHandler{db: db, mailer: mailSvc}
+func NewTeamHandler(db *pgxpool.Pool, mailSvc *mailer.Mailer, dashboardURL string) *TeamHandler {
+	return &TeamHandler{db: db, mailer: mailSvc, dashboardURL: dashboardURL}
 }
 
 type inviteMemberRequest struct {
@@ -54,6 +55,7 @@ func (h *TeamHandler) InviteMember(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	req.Email = strings.TrimSpace(strings.ToLower(req.Email))
 	if !validate.IsEmail(req.Email) {
 		writeError(w, http.StatusBadRequest, "please enter a valid email address")
 		return
@@ -71,9 +73,14 @@ func (h *TeamHandler) InviteMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.db.Exec(r.Context(), `
+		UPDATE team_invites SET status = 'superseded' WHERE team_id = $1 AND email = $2 AND status = 'pending'
+	`, teamID, req.Email)
+
 	inviteToken := generateInviteToken()
 	_, err = h.db.Exec(r.Context(), `
-		INSERT INTO team_invites (team_id, email, role, token, invited_by) VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO team_invites (team_id, email, role, token, invited_by, expires_at)
+		VALUES ($1, $2, $3, $4, $5, now() + interval '10 hours')
 	`, teamID, req.Email, req.Role, inviteToken, claims.UserID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -83,15 +90,16 @@ func (h *TeamHandler) InviteMember(w http.ResponseWriter, r *http.Request) {
 	var teamName string
 	h.db.QueryRow(r.Context(), `SELECT name FROM teams WHERE id = $1`, teamID).Scan(&teamName)
 
-	link := fmt.Sprintf("%s/api/v1/teams/invites/accept?token=%s", requestBaseURL(r), inviteToken)
+	link := fmt.Sprintf("%s/invite?token=%s", h.dashboardURL, inviteToken)
 	sendErr := h.mailer.SendAction(mailer.EmailAction{
-		To:            req.Email,
-		Subject:       fmt.Sprintf("You've been invited to join %s on HOSTD", teamName),
-		Heading:       "You're invited",
-		Body:          fmt.Sprintf("You've been invited to join %s on HOSTD. You'll need a HOSTD account with this email address to accept.", teamName),
-		ActionLabel:   "Accept invite",
-		ActionURL:     link,
-		ExpiryMinutes: 4320,
+		To:           req.Email,
+		Subject:      fmt.Sprintf("You've been invited to join %s on HOSTD", teamName),
+		Heading:      "You're invited",
+		Body:         fmt.Sprintf("You've been invited to join %s on HOSTD. You'll need a HOSTD account with this email address to accept.", teamName),
+		ActionLabel:  "Accept invite",
+		ActionURL:    link,
+		ValidityText: "10 hours",
+		ShowGIF:      true,
 	})
 	if sendErr != nil {
 		log.Printf("invite email to %s failed: %v", req.Email, sendErr)
@@ -100,55 +108,103 @@ func (h *TeamHandler) InviteMember(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "invited"})
 }
 
-func (h *TeamHandler) AcceptInvite(w http.ResponseWriter, r *http.Request) {
+type inviteInfoResponse struct {
+	Valid         bool   `json:"valid"`
+	Expired       bool   `json:"expired"`
+	Email         string `json:"email,omitempty"`
+	TeamName      string `json:"team_name,omitempty"`
+	AccountExists bool   `json:"account_exists"`
+}
+
+func (h *TeamHandler) InviteInfo(w http.ResponseWriter, r *http.Request) {
 	token := r.URL.Query().Get("token")
 	if token == "" {
-		http.NotFound(w, r)
+		writeJSON(w, http.StatusOK, inviteInfoResponse{Valid: false})
+		return
+	}
+
+	var email, teamName string
+	var expiresAt time.Time
+	err := h.db.QueryRow(r.Context(), `
+		SELECT ti.email, t.name, ti.expires_at
+		FROM team_invites ti JOIN teams t ON t.id = ti.team_id
+		WHERE ti.token = $1 AND ti.status = 'pending'
+	`, token).Scan(&email, &teamName, &expiresAt)
+	if err != nil {
+		writeJSON(w, http.StatusOK, inviteInfoResponse{Valid: false})
+		return
+	}
+
+	if time.Now().After(expiresAt) {
+		writeJSON(w, http.StatusOK, inviteInfoResponse{Valid: false, Expired: true})
+		return
+	}
+
+	var exists bool
+	h.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM users WHERE email = $1)`, email).Scan(&exists)
+
+	writeJSON(w, http.StatusOK, inviteInfoResponse{Valid: true, Email: email, TeamName: teamName, AccountExists: exists})
+}
+
+type acceptInviteRequest struct {
+	Token string `json:"token"`
+}
+
+func (h *TeamHandler) AcceptInvite(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	var req acceptInviteRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Token == "" {
+		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
 	var teamID, email, role string
+	var expiresAt time.Time
 	err := h.db.QueryRow(r.Context(), `
-		SELECT team_id, email, role FROM team_invites
-		WHERE token = $1 AND status = 'pending' AND expires_at > now()
-	`, token).Scan(&teamID, &email, &role)
+		SELECT team_id, email, role, expires_at FROM team_invites WHERE token = $1 AND status = 'pending'
+	`, req.Token).Scan(&teamID, &email, &role, &expiresAt)
 	if err != nil {
-		http.NotFound(w, r)
+		writeError(w, http.StatusNotFound, "this invite link is invalid or has already been used")
 		return
 	}
 
-	var userID string
-	err = h.db.QueryRow(r.Context(), `SELECT id FROM users WHERE email = $1`, email).Scan(&userID)
-	if err != nil {
-		if err == pgx.ErrNoRows {
-			writeSuccessPage(w, "Create your account first", "This invite is for "+email+". Create a HOSTD account with that email, then open this link again.")
-			return
-		}
-		http.NotFound(w, r)
+	if time.Now().After(expiresAt) {
+		writeError(w, http.StatusGone, "this invite has expired — ask your admin to resend it")
+		return
+	}
+
+	if !strings.EqualFold(email, claims.Email) {
+		writeError(w, http.StatusForbidden, "this invite was sent to a different email address")
 		return
 	}
 
 	_, err = h.db.Exec(r.Context(), `
 		INSERT INTO team_members (team_id, user_id, role) VALUES ($1, $2, $3)
 		ON CONFLICT (team_id, user_id) DO NOTHING
-	`, teamID, userID, role)
+	`, teamID, claims.UserID, role)
 	if err != nil {
-		http.NotFound(w, r)
+		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
-	h.db.Exec(r.Context(), `UPDATE team_invites SET status = 'accepted', accepted_at = now() WHERE token = $1`, token)
+	h.db.Exec(r.Context(), `UPDATE team_invites SET status = 'accepted', accepted_at = now() WHERE team_id = $1 AND email = $2 AND status = 'pending'`, teamID, email)
 
-	writeSuccessPage(w, "You're in!", "You've joined the team. You can close this tab and return to HOSTD.")
+	writeJSON(w, http.StatusOK, map[string]string{"status": "accepted", "team_id": teamID})
 }
 
 type memberView struct {
-	UserID   string    `json:"user_id"`
-	Email    string    `json:"email"`
-	Name     string    `json:"name"`
-	Role     string    `json:"role"`
-	Status   string    `json:"status"`
-	JoinedAt time.Time `json:"joined_at"`
+	UserID    string    `json:"user_id"`
+	Email     string    `json:"email"`
+	Name      string    `json:"name"`
+	Role      string    `json:"role"`
+	Status    string    `json:"status"`
+	SendCount int       `json:"send_count,omitempty"`
+	JoinedAt  time.Time `json:"joined_at"`
 }
 
 func (h *TeamHandler) ListMembers(w http.ResponseWriter, r *http.Request) {
@@ -178,14 +234,32 @@ func (h *TeamHandler) ListMembers(w http.ResponseWriter, r *http.Request) {
 	rows.Close()
 
 	inviteRows, err := h.db.Query(r.Context(), `
-		SELECT email, role, created_at FROM team_invites WHERE team_id = $1 AND status = 'pending' AND expires_at > now()
+		SELECT email, role, expires_at, send_count FROM (
+			SELECT email, role, expires_at,
+				COUNT(*) OVER (PARTITION BY email) AS send_count,
+				ROW_NUMBER() OVER (PARTITION BY email ORDER BY created_at DESC) AS rn
+			FROM team_invites
+			WHERE team_id = $1 AND status IN ('pending', 'superseded')
+		) t WHERE rn = 1
 	`, teamID)
 	if err == nil {
 		for inviteRows.Next() {
 			var email, role string
-			var createdAt time.Time
-			if err := inviteRows.Scan(&email, &role, &createdAt); err == nil {
-				members = append(members, memberView{Email: email, Name: email, Role: role, Status: "pending", JoinedAt: createdAt})
+			var expiresAt time.Time
+			var sendCount int
+			if err := inviteRows.Scan(&email, &role, &expiresAt, &sendCount); err == nil {
+				status := "pending"
+				if time.Now().After(expiresAt) {
+					status = "expired"
+				}
+				members = append(members, memberView{
+					Email:     email,
+					Name:      email,
+					Role:      role,
+					Status:    status,
+					SendCount: sendCount,
+					JoinedAt:  expiresAt,
+				})
 			}
 		}
 		inviteRows.Close()

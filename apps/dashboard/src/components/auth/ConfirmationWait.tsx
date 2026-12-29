@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 import { api } from "@/lib/api";
 
@@ -26,17 +26,22 @@ export function ConfirmationWait({
   onConfirmed,
   onExpired,
 }: ConfirmationWaitProps) {
-  const [secondsLeft, setSecondsLeft] = useState(
-    Math.max(0, Math.round((expiresAt - Date.now()) / 1000))
-  );
   const doneRef = useRef(false);
 
   useEffect(() => {
-    const tick = setInterval(() => {
-      setSecondsLeft(Math.max(0, Math.round((expiresAt - Date.now()) / 1000)));
-    }, 1000);
-    return () => clearInterval(tick);
-  }, [expiresAt]);
+    const remaining = expiresAt - Date.now();
+    if (remaining <= 0) {
+      onExpired();
+      return;
+    }
+    const timeout = setTimeout(() => {
+      if (!doneRef.current) {
+        doneRef.current = true;
+        onExpired();
+      }
+    }, remaining);
+    return () => clearTimeout(timeout);
+  }, [expiresAt, onExpired]);
 
   useEffect(() => {
     let stopped = false;
@@ -69,16 +74,6 @@ export function ConfirmationWait({
     };
   }, [pollUrl, pendingToken, onConfirmed, onExpired]);
 
-  useEffect(() => {
-    if (secondsLeft === 0 && !doneRef.current) {
-      doneRef.current = true;
-      onExpired();
-    }
-  }, [secondsLeft, onExpired]);
-
-  const minutes = Math.floor(secondsLeft / 60);
-  const seconds = secondsLeft % 60;
-
   return (
     <div className="confirm-wait">
       <div className="confirm-wait-icon">
@@ -97,9 +92,7 @@ export function ConfirmationWait({
         </span>
         <span>Waiting</span>
       </div>
-      <p className="confirm-wait-timer">
-        Link expires in {minutes}:{seconds.toString().padStart(2, "0")}
-      </p>
+      <p className="confirm-wait-timer">This link is valid for 5 minutes.</p>
     </div>
   );
 }

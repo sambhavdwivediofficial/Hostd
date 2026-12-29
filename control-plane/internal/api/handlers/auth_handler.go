@@ -54,7 +54,7 @@ func (h *AuthHandler) RegisterStart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	req.Email = strings.TrimSpace(req.Email)
+	req.Email = strings.TrimSpace(strings.ToLower(req.Email))
 	req.Name = strings.TrimSpace(req.Name)
 
 	if req.Email == "" || req.Password == "" || req.Name == "" {
@@ -97,13 +97,13 @@ func (h *AuthHandler) RegisterStart(w http.ResponseWriter, r *http.Request) {
 
 	link := fmt.Sprintf("%s/api/v1/auth/register/confirm?token=%s", requestBaseURL(r), pendingToken)
 	err = h.mailer.SendAction(mailer.EmailAction{
-		To:            req.Email,
-		Subject:       "Confirm your HOSTD account",
-		Heading:       "Confirm your account",
-		Body:          "You're almost set up. Click below to confirm your email and finish creating your HOSTD account.",
-		ActionLabel:   "Confirm account",
-		ActionURL:     link,
-		ExpiryMinutes: 5,
+		To:           req.Email,
+		Subject:      "Confirm your HOSTD account",
+		Heading:      "Confirm your account",
+		Body:         "You're almost set up. Click below to confirm your email and finish creating your HOSTD account.",
+		ActionLabel:  "Sign up",
+		ActionURL:    link,
+		ValidityText: "5 minutes",
 	})
 	if err != nil {
 		log.Printf("registration email to %s failed: %v", req.Email, err)
@@ -190,7 +190,7 @@ func (h *AuthHandler) LoginStart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	req.Email = strings.TrimSpace(req.Email)
+	req.Email = strings.TrimSpace(strings.ToLower(req.Email))
 
 	if !validate.IsEmail(req.Email) || req.Password == "" {
 		writeError(w, http.StatusUnauthorized, "invalid email or password")
@@ -198,15 +198,22 @@ func (h *AuthHandler) LoginStart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var user models.User
+	var bannedUntil *time.Time
 	err := h.db.QueryRow(r.Context(), `
-		SELECT id, email, password_hash, name, email_verified, created_at FROM users WHERE email = $1
-	`, req.Email).Scan(&user.ID, &user.Email, &user.PasswordHash, &user.Name, &user.EmailVerified, &user.CreatedAt)
+		SELECT id, email, password_hash, name, email_verified, created_at, banned_until FROM users WHERE email = $1
+	`, req.Email).Scan(&user.ID, &user.Email, &user.PasswordHash, &user.Name, &user.EmailVerified, &user.CreatedAt, &bannedUntil)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			writeError(w, http.StatusUnauthorized, "invalid email or password")
 			return
 		}
 		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	if bannedUntil != nil && time.Now().Before(*bannedUntil) {
+		remaining := time.Until(*bannedUntil).Round(time.Minute)
+		writeError(w, http.StatusForbidden, fmt.Sprintf("this account is temporarily locked for %s due to too many sign-in attempts", remaining))
 		return
 	}
 
@@ -220,6 +227,18 @@ func (h *AuthHandler) LoginStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	attemptsKey := "login_attempts:" + user.ID
+	count, err := h.redis.Incr(r.Context(), attemptsKey).Result()
+	if err == nil && count == 1 {
+		h.redis.Expire(r.Context(), attemptsKey, 24*time.Hour)
+	}
+	if count > 4 {
+		banUntil := time.Now().Add(24 * time.Hour)
+		h.db.Exec(r.Context(), `UPDATE users SET banned_until = $1 WHERE id = $2`, banUntil, user.ID)
+		writeError(w, http.StatusForbidden, "too many sign-in attempts — this account is locked for 24 hours")
+		return
+	}
+
 	pendingToken := generateState()
 	if err := h.redis.Set(r.Context(), "pending_login:"+pendingToken, user.ID, 5*time.Minute).Err(); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to start login")
@@ -228,13 +247,13 @@ func (h *AuthHandler) LoginStart(w http.ResponseWriter, r *http.Request) {
 
 	link := fmt.Sprintf("%s/api/v1/auth/login/confirm?token=%s", requestBaseURL(r), pendingToken)
 	err = h.mailer.SendAction(mailer.EmailAction{
-		To:            user.Email,
-		Subject:       "Confirm your HOSTD sign-in",
-		Heading:       "Confirm sign-in",
-		Body:          "Click below to confirm it's you and sign in to HOSTD. If this wasn't you, you can safely ignore this email.",
-		ActionLabel:   "Confirm sign-in",
-		ActionURL:     link,
-		ExpiryMinutes: 5,
+		To:           user.Email,
+		Subject:      "Confirm your HOSTD sign-in",
+		Heading:      "Confirm sign-in",
+		Body:         "Click below to confirm it's you and sign in to HOSTD. If this wasn't you, you can safely ignore this email.",
+		ActionLabel:  "Sign in",
+		ActionURL:    link,
+		ValidityText: "5 minutes",
 	})
 	if err != nil {
 		log.Printf("login email to %s failed: %v", user.Email, err)

@@ -14,7 +14,8 @@ interface Member {
   email: string;
   name: string;
   role: string;
-  status: "active" | "pending";
+  status: "active" | "pending" | "expired";
+  send_count?: number;
   joined_at: string;
 }
 
@@ -70,6 +71,12 @@ export default function TeamPage() {
     await refresh();
   }
 
+  function statusLabel(m: Member): string {
+    if (m.status === "active") return "active";
+    const prefix = m.send_count && m.send_count > 1 ? `${m.send_count}× ` : "";
+    return m.status === "expired" ? `${prefix}expired` : `${prefix}pending`;
+  }
+
   return (
     <div>
       <div className="page-header">
@@ -106,9 +113,7 @@ export default function TeamPage() {
                       <span className="badge badge-active">{m.role}</span>
                     </td>
                     <td>
-                      <span className={`badge ${m.status === "active" ? "badge-active" : "badge-pending"}`}>
-                        {m.status === "active" ? "active" : "pending"}
-                      </span>
+                      <span className={`badge badge-${m.status}`}>{statusLabel(m)}</span>
                     </td>
                     <td>
                       {m.status === "active" && m.role !== "owner" && (

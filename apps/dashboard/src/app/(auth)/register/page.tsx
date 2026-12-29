@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useEffect, useState, CSSProperties } from "react";
+import { Suspense, FormEvent, useEffect, useState, CSSProperties } from "react";
+import { useSearchParams } from "next/navigation";
 
 import logoImg from "../login/img.png";
 import { useAuth } from "@/hooks/useAuth";
@@ -12,6 +13,7 @@ import { Card } from "@/components/ui/Card";
 import { ConfirmationWait } from "@/components/auth/ConfirmationWait";
 
 const STORAGE_KEY = "hostd_pending_register";
+const INVITE_KEY = "hostd_invite_token";
 
 interface PendingState {
   token: string;
@@ -20,9 +22,22 @@ interface PendingState {
 }
 
 export default function RegisterPage() {
+  return (
+    <Suspense fallback={null}>
+      <RegisterPageInner />
+    </Suspense>
+  );
+}
+
+function RegisterPageInner() {
   const { completeAuth } = useAuth();
+  const searchParams = useSearchParams();
+  const prefilledEmail = searchParams.get("email") || "";
+  const inviteToken = searchParams.get("invite");
+
+  const [status, setStatus] = useState<"checking" | "form" | "pending">("checking");
   const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(prefilledEmail);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
@@ -30,19 +45,25 @@ export default function RegisterPage() {
   const [pending, setPending] = useState<PendingState | null>(null);
 
   useEffect(() => {
+    if (inviteToken) {
+      sessionStorage.setItem(INVITE_KEY, inviteToken);
+    }
     const raw = sessionStorage.getItem(STORAGE_KEY);
-    if (!raw) return;
-    try {
-      const saved: PendingState = JSON.parse(raw);
-      if (saved.expiresAt > Date.now()) {
-        setPending(saved);
-      } else {
-        sessionStorage.removeItem(STORAGE_KEY);
+    if (raw) {
+      try {
+        const saved: PendingState = JSON.parse(raw);
+        if (saved.expiresAt > Date.now()) {
+          setPending(saved);
+          setStatus("pending");
+          return;
+        }
+      } catch {
+        // ignore malformed state
       }
-    } catch {
       sessionStorage.removeItem(STORAGE_KEY);
     }
-  }, []);
+    setStatus("form");
+  }, [inviteToken]);
 
   function clearPending() {
     sessionStorage.removeItem(STORAGE_KEY);
@@ -79,6 +100,7 @@ export default function RegisterPage() {
       };
       sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       setPending(state);
+      setStatus("pending");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Registration failed. Please try again.");
     } finally {
@@ -88,7 +110,15 @@ export default function RegisterPage() {
 
   const stagger = (i: number) => ({ "--i": i } as CSSProperties);
 
-  if (pending) {
+  if (status === "checking") {
+    return (
+      <div className="auth-page">
+        <span className="spinner" />
+      </div>
+    );
+  }
+
+  if (status === "pending" && pending) {
     return (
       <div className="auth-page">
         <div className="auth-wrapper">
@@ -104,6 +134,7 @@ export default function RegisterPage() {
               }}
               onExpired={() => {
                 clearPending();
+                setStatus("form");
                 setError("That link expired. Please register again.");
               }}
             />
@@ -172,6 +203,7 @@ export default function RegisterPage() {
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                readOnly={!!prefilledEmail}
                 required
               />
             </label>
