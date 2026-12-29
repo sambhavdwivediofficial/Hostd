@@ -20,6 +20,7 @@ import (
 	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/auth"
 	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/mailer"
 	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/models"
+	"github.com/sambhavdwivediofficial/Hostd/control-plane/internal/validate"
 )
 
 type AuthHandler struct {
@@ -53,8 +54,15 @@ func (h *AuthHandler) RegisterStart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	req.Email = strings.TrimSpace(req.Email)
+	req.Name = strings.TrimSpace(req.Name)
+
 	if req.Email == "" || req.Password == "" || req.Name == "" {
 		writeError(w, http.StatusBadRequest, "email, password and name are required")
+		return
+	}
+	if !validate.IsEmail(req.Email) {
+		writeError(w, http.StatusBadRequest, "please enter a valid email address")
 		return
 	}
 	if len(req.Password) < 8 {
@@ -88,9 +96,17 @@ func (h *AuthHandler) RegisterStart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	link := fmt.Sprintf("%s/api/v1/auth/register/confirm?token=%s", requestBaseURL(r), pendingToken)
-	body := fmt.Sprintf("Confirm your HOSTD account:\n%s\n\nThis link expires in 5 minutes and can only be used once.", link)
-	if err := h.mailer.Send(req.Email, "Confirm your HOSTD account", body); err != nil {
-		log.Printf("registration confirmation email not sent (SMTP not configured?) — link for %s: %s", req.Email, link)
+	err = h.mailer.SendAction(mailer.EmailAction{
+		To:            req.Email,
+		Subject:       "Confirm your HOSTD account",
+		Heading:       "Confirm your account",
+		Body:          "You're almost set up. Click below to confirm your email and finish creating your HOSTD account.",
+		ActionLabel:   "Confirm account",
+		ActionURL:     link,
+		ExpiryMinutes: 5,
+	})
+	if err != nil {
+		log.Printf("registration email to %s failed: %v", req.Email, err)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{"pending_token": pendingToken, "expires_in": 300})
@@ -99,20 +115,20 @@ func (h *AuthHandler) RegisterStart(w http.ResponseWriter, r *http.Request) {
 func (h *AuthHandler) RegisterConfirm(w http.ResponseWriter, r *http.Request) {
 	token := r.URL.Query().Get("token")
 	if token == "" {
-		writeHTMLMessage(w, "Invalid link", "This confirmation link is invalid.")
+		http.NotFound(w, r)
 		return
 	}
 
 	data, err := h.redis.Get(r.Context(), "pending_register:"+token).Result()
 	if err != nil {
-		writeHTMLMessage(w, "Link expired", "This confirmation link has expired or was already used. Please register again.")
+		http.NotFound(w, r)
 		return
 	}
 	h.redis.Del(r.Context(), "pending_register:"+token)
 
 	var pending pendingRegistration
 	if err := json.Unmarshal([]byte(data), &pending); err != nil {
-		writeHTMLMessage(w, "Something went wrong", "Please try registering again.")
+		http.NotFound(w, r)
 		return
 	}
 
@@ -121,7 +137,7 @@ func (h *AuthHandler) RegisterConfirm(w http.ResponseWriter, r *http.Request) {
 		INSERT INTO users (id, email, password_hash, name, email_verified) VALUES ($1, $2, $3, $4, true)
 	`, user.ID, user.Email, pending.PasswordHash, user.Name)
 	if err != nil {
-		writeHTMLMessage(w, "Already registered", "This email is already registered. Please sign in instead.")
+		http.NotFound(w, r)
 		return
 	}
 
@@ -129,12 +145,12 @@ func (h *AuthHandler) RegisterConfirm(w http.ResponseWriter, r *http.Request) {
 
 	jwtToken, err := h.tokens.Generate(user.ID, user.Email)
 	if err != nil {
-		writeHTMLMessage(w, "Something went wrong", "Please try signing in.")
+		http.NotFound(w, r)
 		return
 	}
 
 	h.redis.Set(r.Context(), "register_result:"+token, jwtToken, 2*time.Minute)
-	writeHTMLMessage(w, "You're verified!", "You can close this tab and return to HOSTD — you'll be signed in automatically.")
+	writeSuccessPage(w, "You're verified!", "You can close this tab and return to HOSTD — you'll be signed in automatically.")
 }
 
 func (h *AuthHandler) RegisterPoll(w http.ResponseWriter, r *http.Request) {
@@ -174,6 +190,12 @@ func (h *AuthHandler) LoginStart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	req.Email = strings.TrimSpace(req.Email)
+
+	if !validate.IsEmail(req.Email) || req.Password == "" {
+		writeError(w, http.StatusUnauthorized, "invalid email or password")
+		return
+	}
 
 	var user models.User
 	err := h.db.QueryRow(r.Context(), `
@@ -205,9 +227,17 @@ func (h *AuthHandler) LoginStart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	link := fmt.Sprintf("%s/api/v1/auth/login/confirm?token=%s", requestBaseURL(r), pendingToken)
-	body := fmt.Sprintf("Confirm your HOSTD sign-in:\n%s\n\nThis link expires in 5 minutes. If this wasn't you, ignore this email — your password is still safe.", link)
-	if err := h.mailer.Send(user.Email, "Confirm your HOSTD sign-in", body); err != nil {
-		log.Printf("login confirmation email not sent (SMTP not configured?) — link for %s: %s", user.Email, link)
+	err = h.mailer.SendAction(mailer.EmailAction{
+		To:            user.Email,
+		Subject:       "Confirm your HOSTD sign-in",
+		Heading:       "Confirm sign-in",
+		Body:          "Click below to confirm it's you and sign in to HOSTD. If this wasn't you, you can safely ignore this email.",
+		ActionLabel:   "Confirm sign-in",
+		ActionURL:     link,
+		ExpiryMinutes: 5,
+	})
+	if err != nil {
+		log.Printf("login email to %s failed: %v", user.Email, err)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{"pending_token": pendingToken, "expires_in": 300})
@@ -216,31 +246,31 @@ func (h *AuthHandler) LoginStart(w http.ResponseWriter, r *http.Request) {
 func (h *AuthHandler) LoginConfirm(w http.ResponseWriter, r *http.Request) {
 	token := r.URL.Query().Get("token")
 	if token == "" {
-		writeHTMLMessage(w, "Invalid link", "This sign-in link is invalid.")
+		http.NotFound(w, r)
 		return
 	}
 
 	userID, err := h.redis.Get(r.Context(), "pending_login:"+token).Result()
 	if err != nil {
-		writeHTMLMessage(w, "Link expired", "This sign-in link has expired or was already used. Please sign in again.")
+		http.NotFound(w, r)
 		return
 	}
 	h.redis.Del(r.Context(), "pending_login:"+token)
 
 	var email string
 	if err := h.db.QueryRow(r.Context(), `SELECT email FROM users WHERE id = $1`, userID).Scan(&email); err != nil {
-		writeHTMLMessage(w, "Something went wrong", "Please try signing in again.")
+		http.NotFound(w, r)
 		return
 	}
 
 	jwtToken, err := h.tokens.Generate(userID, email)
 	if err != nil {
-		writeHTMLMessage(w, "Something went wrong", "Please try signing in again.")
+		http.NotFound(w, r)
 		return
 	}
 
 	h.redis.Set(r.Context(), "login_result:"+token, jwtToken, 2*time.Minute)
-	writeHTMLMessage(w, "Signed in!", "You can close this tab and return to HOSTD.")
+	writeSuccessPage(w, "Signed in!", "You can close this tab and return to HOSTD.")
 }
 
 func (h *AuthHandler) LoginPoll(w http.ResponseWriter, r *http.Request) {
@@ -413,9 +443,15 @@ func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, map[string]string{"error": message})
 }
 
-func writeHTMLMessage(w http.ResponseWriter, title, message string) {
+func writeSuccessPage(w http.ResponseWriter, title, message string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	fmt.Fprintf(w, `<!DOCTYPE html><html><head><title>%s</title><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{background:#08090b;color:#fafafa;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;padding:24px}div{max-width:420px}h1{font-size:20px}p{color:#a0a0ab;font-size:14px}</style></head><body><div><h1>%s</h1><p>%s</p></div></body></html>`, title, title, message)
+	fmt.Fprintf(w, `<!DOCTYPE html><html><head><title>%s</title><meta name="viewport" content="width=device-width, initial-scale=1"><style>
+html,body{margin:0;padding:0;height:100%%;overflow:hidden;background:#08090b;color:#fafafa;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+.wrap{height:100vh;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box}
+.wrap div{max-width:420px}
+h1{font-size:20px;margin:0 0 10px 0}
+p{color:#a0a0ab;font-size:14px;margin:0}
+</style></head><body><div class="wrap"><div><h1>%s</h1><p>%s</p></div></div></body></html>`, title, title, message)
 }
 
 func bearerToken(r *http.Request) string {

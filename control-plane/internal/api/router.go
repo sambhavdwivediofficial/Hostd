@@ -50,7 +50,7 @@ func NewRouter(deps *Dependencies) http.Handler {
 	sslHandler := handlers.NewSSLHandler(deps.DomainSvc, deps.SSLSvc)
 	monitoringHandler := handlers.NewMonitoringHandler(deps.ServerSvc, deps.Redis)
 	backupHandler := handlers.NewBackupHandler(deps.BackupSvc)
-	teamHandler := handlers.NewTeamHandler(deps.DB)
+	teamHandler := handlers.NewTeamHandler(deps.DB, deps.Mailer)
 	securityHandler := handlers.NewSecurityHandler(deps.DB)
 	fileHandler := handlers.NewFileHandler(deps.DeploymentSvc, deps.ServerSvc)
 	databaseHandler := handlers.NewDatabaseHandler(deps.DB)
@@ -105,6 +105,7 @@ func NewRouter(deps *Dependencies) http.Handler {
 	mux.Handle("GET /api/v1/teams/{id}/members", requireAuth(http.HandlerFunc(teamHandler.ListMembers)))
 	mux.Handle("DELETE /api/v1/teams/{id}/members/{user_id}", requireAuth(http.HandlerFunc(teamHandler.RemoveMember)))
 	mux.Handle("GET /api/v1/teams/mine", requireAuth(http.HandlerFunc(teamHandler.ListMine)))
+	mux.HandleFunc("GET /api/v1/teams/invites/accept", teamHandler.AcceptInvite)
 
 	mux.Handle("GET /api/v1/security/audit-logs", requireAuth(http.HandlerFunc(securityHandler.AuditLogs)))
 

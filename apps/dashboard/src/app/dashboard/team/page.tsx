@@ -7,12 +7,14 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { api, ApiError } from "@/lib/api";
+import { isValidEmail } from "@/lib/validate";
 
 interface Member {
   user_id: string;
   email: string;
   name: string;
   role: string;
+  status: "active" | "pending";
   joined_at: string;
 }
 
@@ -45,6 +47,10 @@ export default function TeamPage() {
     e.preventDefault();
     if (!teamId) return;
     setError("");
+    if (!isValidEmail(email)) {
+      setError("Enter a valid email address.");
+      return;
+    }
     setSubmitting(true);
     try {
       await api.post(`/api/v1/teams/${teamId}/members`, { email, role });
@@ -52,7 +58,7 @@ export default function TeamPage() {
       setOpen(false);
       await refresh();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "failed to add member");
+      setError(err instanceof ApiError ? err.message : "failed to invite member");
     } finally {
       setSubmitting(false);
     }
@@ -87,19 +93,25 @@ export default function TeamPage() {
                   <th>Name</th>
                   <th>Email</th>
                   <th>Role</th>
+                  <th>Status</th>
                   <th></th>
                 </tr>
               </thead>
               <tbody>
                 {members.map((m) => (
-                  <tr key={m.user_id}>
+                  <tr key={m.user_id || m.email}>
                     <td>{m.name}</td>
                     <td>{m.email}</td>
                     <td>
                       <span className="badge badge-active">{m.role}</span>
                     </td>
                     <td>
-                      {m.role !== "owner" && (
+                      <span className={`badge ${m.status === "active" ? "badge-active" : "badge-pending"}`}>
+                        {m.status === "active" ? "active" : "pending"}
+                      </span>
+                    </td>
+                    <td>
+                      {m.status === "active" && m.role !== "owner" && (
                         <Button className="btn-sm" variant="danger" onClick={() => handleRemove(m.user_id)}>
                           Remove
                         </Button>

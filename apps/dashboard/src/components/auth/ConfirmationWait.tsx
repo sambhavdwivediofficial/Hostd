@@ -8,7 +8,7 @@ interface ConfirmationWaitProps {
   pollUrl: string;
   pendingToken: string;
   email: string;
-  durationSeconds: number;
+  expiresAt: number;
   onConfirmed: (token: string) => void;
   onExpired: () => void;
 }
@@ -22,19 +22,21 @@ export function ConfirmationWait({
   pollUrl,
   pendingToken,
   email,
-  durationSeconds,
+  expiresAt,
   onConfirmed,
   onExpired,
 }: ConfirmationWaitProps) {
-  const [secondsLeft, setSecondsLeft] = useState(durationSeconds);
+  const [secondsLeft, setSecondsLeft] = useState(
+    Math.max(0, Math.round((expiresAt - Date.now()) / 1000))
+  );
   const doneRef = useRef(false);
 
   useEffect(() => {
-    const countdown = setInterval(() => {
-      setSecondsLeft((s) => Math.max(0, s - 1));
+    const tick = setInterval(() => {
+      setSecondsLeft(Math.max(0, Math.round((expiresAt - Date.now()) / 1000)));
     }, 1000);
-    return () => clearInterval(countdown);
-  }, []);
+    return () => clearInterval(tick);
+  }, [expiresAt]);
 
   useEffect(() => {
     let stopped = false;

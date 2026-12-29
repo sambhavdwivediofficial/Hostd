@@ -1,14 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useState, CSSProperties } from "react";
+import { FormEvent, useEffect, useState, CSSProperties } from "react";
 
 import logoImg from "./img.png";
 import { useAuth } from "@/hooks/useAuth";
 import { api, ApiError } from "@/lib/api";
+import { isValidEmail } from "@/lib/validate";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ConfirmationWait } from "@/components/auth/ConfirmationWait";
+
+const STORAGE_KEY = "hostd_pending_login";
+
+interface PendingState {
+  token: string;
+  email: string;
+  expiresAt: number;
+}
 
 export default function LoginPage() {
   const { completeAuth } = useAuth();
@@ -17,7 +26,27 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [pending, setPending] = useState<{ token: string; email: string } | null>(null);
+  const [pending, setPending] = useState<PendingState | null>(null);
+
+  useEffect(() => {
+    const raw = sessionStorage.getItem(STORAGE_KEY);
+    if (!raw) return;
+    try {
+      const saved: PendingState = JSON.parse(raw);
+      if (saved.expiresAt > Date.now()) {
+        setPending(saved);
+      } else {
+        sessionStorage.removeItem(STORAGE_KEY);
+      }
+    } catch {
+      sessionStorage.removeItem(STORAGE_KEY);
+    }
+  }, []);
+
+  function clearPending() {
+    sessionStorage.removeItem(STORAGE_KEY);
+    setPending(null);
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -27,13 +56,23 @@ export default function LoginPage() {
       setError("Enter your email and password.");
       return;
     }
+    if (!isValidEmail(trimmedEmail)) {
+      setError("Enter a valid email address.");
+      return;
+    }
     setSubmitting(true);
     try {
-      const res = await api.post<{ pending_token: string }>("/api/v1/auth/login/start", {
+      const res = await api.post<{ pending_token: string; expires_in: number }>(
+        "/api/v1/auth/login/start",
+        { email: trimmedEmail, password }
+      );
+      const state: PendingState = {
+        token: res.pending_token,
         email: trimmedEmail,
-        password,
-      });
-      setPending({ token: res.pending_token, email: trimmedEmail });
+        expiresAt: Date.now() + res.expires_in * 1000,
+      };
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      setPending(state);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Invalid email or password.");
     } finally {
@@ -52,10 +91,13 @@ export default function LoginPage() {
               pollUrl="/api/v1/auth/login/poll"
               pendingToken={pending.token}
               email={pending.email}
-              durationSeconds={300}
-              onConfirmed={(token) => completeAuth(token)}
+              expiresAt={pending.expiresAt}
+              onConfirmed={(token) => {
+                clearPending();
+                completeAuth(token);
+              }}
               onExpired={() => {
-                setPending(null);
+                clearPending();
                 setError("That link expired. Please sign in again.");
               }}
             />
