@@ -41,49 +41,126 @@ type registerRequest struct {
 	Name     string `json:"name"`
 }
 
-type authResponse struct {
-	Token string      `json:"token"`
-	User  models.User `json:"user"`
+type pendingRegistration struct {
+	Email        string `json:"email"`
+	Name         string `json:"name"`
+	PasswordHash string `json:"password_hash"`
 }
 
-func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
+func (h *AuthHandler) RegisterStart(w http.ResponseWriter, r *http.Request) {
 	var req registerRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-
 	if req.Email == "" || req.Password == "" || req.Name == "" {
 		writeError(w, http.StatusBadRequest, "email, password and name are required")
 		return
 	}
+	if len(req.Password) < 8 {
+		writeError(w, http.StatusBadRequest, "password must be at least 8 characters")
+		return
+	}
 
-	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	var exists bool
+	if err := h.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM users WHERE email = $1)`, req.Email).Scan(&exists); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if exists {
+		writeError(w, http.StatusConflict, "email already registered")
+		return
+	}
+
+	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), 12)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to hash password")
 		return
 	}
 
-	user := models.User{ID: uuid.NewString(), Email: req.Email, Name: req.Name}
+	pending := pendingRegistration{Email: req.Email, Name: req.Name, PasswordHash: string(hash)}
+	payload, _ := json.Marshal(pending)
 
-	_, err = h.db.Exec(r.Context(), `
-		INSERT INTO users (id, email, password_hash, name) VALUES ($1, $2, $3, $4)
-	`, user.ID, user.Email, string(hash), user.Name)
+	pendingToken := generateState()
+	if err := h.redis.Set(r.Context(), "pending_register:"+pendingToken, payload, 5*time.Minute).Err(); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to start registration")
+		return
+	}
+
+	link := fmt.Sprintf("%s/api/v1/auth/register/confirm?token=%s", requestBaseURL(r), pendingToken)
+	body := fmt.Sprintf("Confirm your HOSTD account:\n%s\n\nThis link expires in 5 minutes and can only be used once.", link)
+	if err := h.mailer.Send(req.Email, "Confirm your HOSTD account", body); err != nil {
+		log.Printf("registration confirmation email not sent (SMTP not configured?) — link for %s: %s", req.Email, link)
+	}
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{"pending_token": pendingToken, "expires_in": 300})
+}
+
+func (h *AuthHandler) RegisterConfirm(w http.ResponseWriter, r *http.Request) {
+	token := r.URL.Query().Get("token")
+	if token == "" {
+		writeHTMLMessage(w, "Invalid link", "This confirmation link is invalid.")
+		return
+	}
+
+	data, err := h.redis.Get(r.Context(), "pending_register:"+token).Result()
 	if err != nil {
-		writeError(w, http.StatusConflict, "email already registered")
+		writeHTMLMessage(w, "Link expired", "This confirmation link has expired or was already used. Please register again.")
+		return
+	}
+	h.redis.Del(r.Context(), "pending_register:"+token)
+
+	var pending pendingRegistration
+	if err := json.Unmarshal([]byte(data), &pending); err != nil {
+		writeHTMLMessage(w, "Something went wrong", "Please try registering again.")
+		return
+	}
+
+	user := models.User{ID: uuid.NewString(), Email: pending.Email, Name: pending.Name}
+	_, err = h.db.Exec(r.Context(), `
+		INSERT INTO users (id, email, password_hash, name, email_verified) VALUES ($1, $2, $3, $4, true)
+	`, user.ID, user.Email, pending.PasswordHash, user.Name)
+	if err != nil {
+		writeHTMLMessage(w, "Already registered", "This email is already registered. Please sign in instead.")
 		return
 	}
 
 	h.createDefaultTeam(r.Context(), user.ID, user.Name)
-	h.sendVerificationEmail(r.Context(), r, user.ID, user.Email)
 
-	token, err := h.tokens.Generate(user.ID, user.Email)
+	jwtToken, err := h.tokens.Generate(user.ID, user.Email)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to generate token")
+		writeHTMLMessage(w, "Something went wrong", "Please try signing in.")
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, authResponse{Token: token, User: user})
+	h.redis.Set(r.Context(), "register_result:"+token, jwtToken, 2*time.Minute)
+	writeHTMLMessage(w, "You're verified!", "You can close this tab and return to HOSTD — you'll be signed in automatically.")
+}
+
+func (h *AuthHandler) RegisterPoll(w http.ResponseWriter, r *http.Request) {
+	token := r.URL.Query().Get("token")
+	if token == "" {
+		writeError(w, http.StatusBadRequest, "missing token")
+		return
+	}
+
+	if jwtToken, err := h.redis.Get(r.Context(), "register_result:"+token).Result(); err == nil {
+		h.redis.Del(r.Context(), "register_result:"+token)
+		writeJSON(w, http.StatusOK, map[string]string{"status": "confirmed", "token": jwtToken})
+		return
+	}
+
+	exists, err := h.redis.Exists(r.Context(), "pending_register:"+token).Result()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if exists == 0 {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "expired"})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]string{"status": "pending"})
 }
 
 type loginRequest struct {
@@ -91,7 +168,7 @@ type loginRequest struct {
 	Password string `json:"password"`
 }
 
-func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
+func (h *AuthHandler) LoginStart(w http.ResponseWriter, r *http.Request) {
 	var req loginRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -121,14 +198,75 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, err := h.tokens.Generate(user.ID, user.Email)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to generate token")
+	pendingToken := generateState()
+	if err := h.redis.Set(r.Context(), "pending_login:"+pendingToken, user.ID, 5*time.Minute).Err(); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to start login")
 		return
 	}
 
-	user.PasswordHash = ""
-	writeJSON(w, http.StatusOK, authResponse{Token: token, User: user})
+	link := fmt.Sprintf("%s/api/v1/auth/login/confirm?token=%s", requestBaseURL(r), pendingToken)
+	body := fmt.Sprintf("Confirm your HOSTD sign-in:\n%s\n\nThis link expires in 5 minutes. If this wasn't you, ignore this email — your password is still safe.", link)
+	if err := h.mailer.Send(user.Email, "Confirm your HOSTD sign-in", body); err != nil {
+		log.Printf("login confirmation email not sent (SMTP not configured?) — link for %s: %s", user.Email, link)
+	}
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{"pending_token": pendingToken, "expires_in": 300})
+}
+
+func (h *AuthHandler) LoginConfirm(w http.ResponseWriter, r *http.Request) {
+	token := r.URL.Query().Get("token")
+	if token == "" {
+		writeHTMLMessage(w, "Invalid link", "This sign-in link is invalid.")
+		return
+	}
+
+	userID, err := h.redis.Get(r.Context(), "pending_login:"+token).Result()
+	if err != nil {
+		writeHTMLMessage(w, "Link expired", "This sign-in link has expired or was already used. Please sign in again.")
+		return
+	}
+	h.redis.Del(r.Context(), "pending_login:"+token)
+
+	var email string
+	if err := h.db.QueryRow(r.Context(), `SELECT email FROM users WHERE id = $1`, userID).Scan(&email); err != nil {
+		writeHTMLMessage(w, "Something went wrong", "Please try signing in again.")
+		return
+	}
+
+	jwtToken, err := h.tokens.Generate(userID, email)
+	if err != nil {
+		writeHTMLMessage(w, "Something went wrong", "Please try signing in again.")
+		return
+	}
+
+	h.redis.Set(r.Context(), "login_result:"+token, jwtToken, 2*time.Minute)
+	writeHTMLMessage(w, "Signed in!", "You can close this tab and return to HOSTD.")
+}
+
+func (h *AuthHandler) LoginPoll(w http.ResponseWriter, r *http.Request) {
+	token := r.URL.Query().Get("token")
+	if token == "" {
+		writeError(w, http.StatusBadRequest, "missing token")
+		return
+	}
+
+	if jwtToken, err := h.redis.Get(r.Context(), "login_result:"+token).Result(); err == nil {
+		h.redis.Del(r.Context(), "login_result:"+token)
+		writeJSON(w, http.StatusOK, map[string]string{"status": "confirmed", "token": jwtToken})
+		return
+	}
+
+	exists, err := h.redis.Exists(r.Context(), "pending_login:"+token).Result()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if exists == 0 {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "expired"})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]string{"status": "pending"})
 }
 
 func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
@@ -203,117 +341,6 @@ func (h *AuthHandler) GitHubCallback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, h.dashboardURL+"/callback?token="+token, http.StatusFound)
 }
 
-func (h *AuthHandler) VerifyEmail(w http.ResponseWriter, r *http.Request) {
-	token := r.URL.Query().Get("token")
-	if token == "" {
-		writeError(w, http.StatusBadRequest, "missing token")
-		return
-	}
-
-	userID, err := h.redis.Get(r.Context(), "email_verify:"+token).Result()
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid or expired verification link")
-		return
-	}
-	h.redis.Del(r.Context(), "email_verify:"+token)
-
-	if _, err := h.db.Exec(r.Context(), `UPDATE users SET email_verified = true WHERE id = $1`, userID); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-
-	http.Redirect(w, r, h.dashboardURL+"/login?verified=1", http.StatusFound)
-}
-
-func (h *AuthHandler) ResendVerification(w http.ResponseWriter, r *http.Request) {
-	claims, ok := auth.UserFromContext(r.Context())
-	if !ok {
-		writeError(w, http.StatusUnauthorized, "unauthorized")
-		return
-	}
-
-	h.sendVerificationEmail(r.Context(), r, claims.UserID, claims.Email)
-	writeJSON(w, http.StatusOK, map[string]string{"status": "verification email sent"})
-}
-
-type magicLinkRequest struct {
-	Email string `json:"email"`
-}
-
-func (h *AuthHandler) RequestMagicLink(w http.ResponseWriter, r *http.Request) {
-	var req magicLinkRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-
-	var userID string
-	err := h.db.QueryRow(r.Context(), `SELECT id FROM users WHERE email = $1`, req.Email).Scan(&userID)
-	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "if that email exists, a sign-in link has been sent"})
-		return
-	}
-
-	token := generateState()
-	if err := h.redis.Set(r.Context(), "magic_login:"+token, userID, 15*time.Minute).Err(); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to create sign-in link")
-		return
-	}
-
-	link := fmt.Sprintf("%s/api/v1/auth/magic-login?token=%s", requestBaseURL(r), token)
-	body := fmt.Sprintf("Click this link to sign in to HOSTD:\n%s\n\nThis link expires in 15 minutes and works once. If you didn't request this, ignore this email.", link)
-
-	if err := h.mailer.Send(req.Email, "Your HOSTD sign-in link", body); err != nil {
-		log.Printf("magic link email not sent (SMTP not configured?) — link for %s: %s", req.Email, link)
-	}
-
-	writeJSON(w, http.StatusOK, map[string]string{"status": "if that email exists, a sign-in link has been sent"})
-}
-
-func (h *AuthHandler) MagicLogin(w http.ResponseWriter, r *http.Request) {
-	token := r.URL.Query().Get("token")
-	if token == "" {
-		writeError(w, http.StatusBadRequest, "missing token")
-		return
-	}
-
-	userID, err := h.redis.Get(r.Context(), "magic_login:"+token).Result()
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid or expired sign-in link")
-		return
-	}
-	h.redis.Del(r.Context(), "magic_login:"+token)
-
-	var email string
-	if err := h.db.QueryRow(r.Context(), `SELECT email FROM users WHERE id = $1`, userID).Scan(&email); err != nil {
-		writeError(w, http.StatusNotFound, "user not found")
-		return
-	}
-
-	jwtToken, err := h.tokens.Generate(userID, email)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to generate token")
-		return
-	}
-
-	http.Redirect(w, r, h.dashboardURL+"/callback?token="+jwtToken, http.StatusFound)
-}
-
-func (h *AuthHandler) sendVerificationEmail(ctx context.Context, r *http.Request, userID, email string) {
-	token := generateState()
-	if err := h.redis.Set(ctx, "email_verify:"+token, userID, 24*time.Hour).Err(); err != nil {
-		log.Printf("failed to store verification token: %v", err)
-		return
-	}
-
-	link := fmt.Sprintf("%s/api/v1/auth/verify?token=%s", requestBaseURL(r), token)
-	body := fmt.Sprintf("Welcome to HOSTD!\n\nVerify your email by clicking this link:\n%s\n\nThis link expires in 24 hours.", link)
-
-	if err := h.mailer.Send(email, "Verify your HOSTD account", body); err != nil {
-		log.Printf("verification email not sent (SMTP not configured?) — link for %s: %s", email, link)
-	}
-}
-
 func (h *AuthHandler) findOrCreateGitHubUser(ctx context.Context, ghUser *auth.GitHubUser) (*models.User, error) {
 	var user models.User
 	err := h.db.QueryRow(ctx, `
@@ -384,6 +411,11 @@ func writeJSON(w http.ResponseWriter, status int, payload interface{}) {
 
 func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, map[string]string{"error": message})
+}
+
+func writeHTMLMessage(w http.ResponseWriter, title, message string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	fmt.Fprintf(w, `<!DOCTYPE html><html><head><title>%s</title><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{background:#08090b;color:#fafafa;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;padding:24px}div{max-width:420px}h1{font-size:20px}p{color:#a0a0ab;font-size:14px}</style></head><body><div><h1>%s</h1><p>%s</p></div></body></html>`, title, title, message)
 }
 
 func bearerToken(r *http.Request) string {

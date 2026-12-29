@@ -3,21 +3,21 @@
 import { useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 
-import { setToken } from "@/lib/auth";
+import { useAuth } from "@/hooks/useAuth";
 
 export default function CallbackPage() {
   const router = useRouter();
   const params = useSearchParams();
+  const { completeAuth } = useAuth();
 
   useEffect(() => {
     const token = params.get("token");
     if (token) {
-      setToken(token);
-      router.replace("/dashboard");
+      completeAuth(token);
     } else {
       router.replace("/login");
     }
-  }, [params, router]);
+  }, [params, router, completeAuth]);
 
   return null;
 }

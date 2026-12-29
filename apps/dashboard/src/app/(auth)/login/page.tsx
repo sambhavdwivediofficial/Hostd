@@ -1,62 +1,39 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { FormEvent, useEffect, useState, CSSProperties } from "react";
+import { FormEvent, useState, CSSProperties } from "react";
 
 import logoImg from "./img.png";
 import { useAuth } from "@/hooks/useAuth";
 import { api, ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { ConfirmationWait } from "@/components/auth/ConfirmationWait";
 
 export default function LoginPage() {
-  const { login } = useAuth();
-  const searchParams = useSearchParams();
-  const [mode, setMode] = useState<"password" | "magic">("password");
+  const { completeAuth } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
-  const [info, setInfo] = useState("");
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    if (searchParams.get("verified") === "1") {
-      setInfo("Your email has been verified. You can sign in now.");
-    }
-  }, [searchParams]);
+  const [pending, setPending] = useState<{ token: string; email: string } | null>(null);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError("");
-    setInfo("");
     const trimmedEmail = email.trim();
-
-    if (mode === "magic") {
-      if (!trimmedEmail) {
-        setError("Enter your email.");
-        return;
-      }
-      setSubmitting(true);
-      try {
-        await api.post("/api/v1/auth/magic-link", { email: trimmedEmail });
-        setInfo("If that email is registered, a sign-in link has been sent. Check your inbox.");
-      } catch (err) {
-        setError(err instanceof ApiError ? err.message : "failed to send sign-in link");
-      } finally {
-        setSubmitting(false);
-      }
-      return;
-    }
-
     if (!trimmedEmail || !password) {
       setError("Enter your email and password.");
       return;
     }
     setSubmitting(true);
     try {
-      await login(trimmedEmail, password);
+      const res = await api.post<{ pending_token: string }>("/api/v1/auth/login/start", {
+        email: trimmedEmail,
+        password,
+      });
+      setPending({ token: res.pending_token, email: trimmedEmail });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Invalid email or password.");
     } finally {
@@ -65,6 +42,28 @@ export default function LoginPage() {
   }
 
   const stagger = (i: number) => ({ "--i": i } as CSSProperties);
+
+  if (pending) {
+    return (
+      <div className="auth-page">
+        <div className="auth-wrapper">
+          <Card className="auth-card auth-card--pro">
+            <ConfirmationWait
+              pollUrl="/api/v1/auth/login/poll"
+              pendingToken={pending.token}
+              email={pending.email}
+              durationSeconds={300}
+              onConfirmed={(token) => completeAuth(token)}
+              onExpired={() => {
+                setPending(null);
+                setError("That link expired. Please sign in again.");
+              }}
+            />
+          </Card>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="auth-page">
@@ -117,71 +116,39 @@ export default function LoginPage() {
               />
             </label>
 
-            {mode === "password" && (
-              <label className="field auth-stagger" style={stagger(2)}>
-                <span>Password</span>
-                <div className="field-password">
-                  <input
-                    type={showPassword ? "text" : "password"}
-                    placeholder="Enter your password"
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                  />
-                  <button
-                    type="button"
-                    className="field-toggle"
-                    onClick={() => setShowPassword((v) => !v)}
-                    aria-label={showPassword ? "Hide password" : "Show password"}
-                    tabIndex={-1}
-                  >
-                    {showPassword ? <EyeOffIcon /> : <EyeIcon />}
-                  </button>
-                </div>
-              </label>
-            )}
+            <label className="field auth-stagger" style={stagger(2)}>
+              <span>Password</span>
+              <div className="field-password">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  placeholder="Enter your password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+                <button
+                  type="button"
+                  className="field-toggle"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  tabIndex={-1}
+                >
+                  {showPassword ? <EyeOffIcon /> : <EyeIcon />}
+                </button>
+              </div>
+            </label>
 
             {error && <p className="field-error">{error}</p>}
-            {info && (
-              <p className="field-hint" style={{ marginTop: -10 }}>
-                {info}
-              </p>
-            )}
 
             <div className="auth-stagger" style={stagger(3)}>
               <Button type="submit" className="btn-full" disabled={submitting}>
-                {submitting
-                  ? "Please wait..."
-                  : mode === "magic"
-                    ? "Email me a sign-in link"
-                    : "Sign in"}
+                {submitting ? "Sending confirmation..." : "Sign in"}
               </Button>
             </div>
           </form>
 
           <p className="auth-switch auth-stagger" style={stagger(4)}>
-            <button
-              type="button"
-              onClick={() => {
-                setMode(mode === "password" ? "magic" : "password");
-                setError("");
-                setInfo("");
-              }}
-              style={{
-                background: "none",
-                border: "none",
-                color: "var(--text-secondary)",
-                cursor: "pointer",
-                fontSize: 13,
-                textDecoration: "underline",
-              }}
-            >
-              {mode === "password" ? "Sign in with an email link instead" : "Sign in with a password instead"}
-            </button>
-          </p>
-
-          <p className="auth-switch auth-stagger" style={stagger(5)}>
             Don&apos;t have an account? <Link href="/register">Create one</Link>
           </p>
         </Card>
@@ -192,14 +159,7 @@ export default function LoginPage() {
 
 function GitHubIcon() {
   return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      aria-hidden="true"
-      style={{ display: "block", flexShrink: 0, overflow: "visible" }}
-    >
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style={{ display: "block", flexShrink: 0, overflow: "visible" }}>
       <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
     </svg>
   );

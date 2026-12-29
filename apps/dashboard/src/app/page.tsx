@@ -9,7 +9,7 @@ export default function HomePage() {
   const router = useRouter();
 
   useEffect(() => {
-    router.replace(isAuthenticated() ? "/dashboard" : "/login");
+    router.replace(isAuthenticated() ? "/dashboard" : "/register");
   }, [router]);
 
   return null;

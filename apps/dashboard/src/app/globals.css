@@ -891,3 +891,86 @@ a:hover {
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
+
+.confirm-wait {
+  text-align: center;
+  padding: 8px 4px;
+}
+
+.confirm-wait-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 20px auto;
+  color: var(--text-secondary);
+}
+
+.confirm-wait-title {
+  font-size: 18px;
+  font-weight: 600;
+  margin: 0 0 8px 0;
+}
+
+.confirm-wait-subtitle {
+  font-size: 13.5px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  margin: 0 0 22px 0;
+}
+
+.confirm-wait-subtitle strong {
+  color: var(--text);
+}
+
+.confirm-wait-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+}
+
+.confirm-wait-dots {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.confirm-wait-dots span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  animation: confirmDotWave 1.2s ease-in-out infinite;
+}
+
+.confirm-wait-dots span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.confirm-wait-dots span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes confirmDotWave {
+  0%, 60%, 100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+.confirm-wait-timer {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}

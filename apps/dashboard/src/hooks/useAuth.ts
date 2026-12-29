@@ -7,11 +7,6 @@ import { api } from "@/lib/api";
 import { clearToken, isAuthenticated, setToken } from "@/lib/auth";
 import { User } from "@/types/user";
 
-interface AuthResponse {
-  token: string;
-  user: User;
-}
-
 interface Team {
   id: string;
   name: string;
@@ -48,26 +43,9 @@ export function useAuth() {
     loadSession();
   }, [loadSession]);
 
-  const login = useCallback(
-    async (email: string, password: string) => {
-      const res = await api.post<AuthResponse>("/api/v1/auth/login", { email, password });
-      setToken(res.token);
-      setUser(res.user);
-      await loadSession();
-      router.push("/dashboard");
-    },
-    [router, loadSession]
-  );
-
-  const register = useCallback(
-    async (email: string, password: string, name: string) => {
-      const res = await api.post<AuthResponse>("/api/v1/auth/register", {
-        email,
-        password,
-        name,
-      });
-      setToken(res.token);
-      setUser(res.user);
+  const completeAuth = useCallback(
+    async (token: string) => {
+      setToken(token);
       await loadSession();
       router.push("/dashboard");
     },
@@ -81,5 +59,5 @@ export function useAuth() {
     router.push("/login");
   }, [router]);
 
-  return { user, teamId, loading, login, register, logout };
+  return { user, teamId, loading, completeAuth, logout };
 }
