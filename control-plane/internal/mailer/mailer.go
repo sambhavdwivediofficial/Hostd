@@ -33,7 +33,7 @@ func NewMailer(host, port, user, password string) *Mailer {
 		password:   strings.ReplaceAll(strings.TrimSpace(password), " ", ""),
 		from:       from,
 		logoBlack:  readAssetOrNil("internal/mailer/assets/logo-black.png"),
-		logoWhite:  readAssetOrNil("internal/mailer/assets/logo-white.png"),
+		// logoWhite:  readAssetOrNil("internal/mailer/assets/logo-white.png"),
 		confirmGIF: readAssetOrNil("internal/mailer/assets/confirm.gif"),
 	}
 }
@@ -146,7 +146,6 @@ p{font-size:14px;color:#52525b;line-height:1.6;margin:0 0 28px 0}
 @media (prefers-color-scheme: dark){
 body,.wrapper{background:#09090b !important}
 .card{background:#121316 !important}
-.logo-light{display:none !important}
 .logo-dark{display:block !important;margin:0 auto 20px auto}
 h1{color:#fafafa !important}
 p{color:#a0a0ab !important}
